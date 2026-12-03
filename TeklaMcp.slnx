@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TeklaMcp.Bridge/TeklaMcp.Bridge.csproj" />
+    <Project Path="src/TeklaMcp.Core/TeklaMcp.Core.csproj" />
+    <Project Path="src/TeklaMcp.Server/TeklaMcp.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TeklaMcp.FakeBridge/TeklaMcp.FakeBridge.csproj" />
+    <Project Path="tests/TeklaMcp.SmokeTest/TeklaMcp.SmokeTest.csproj" />
+    <Project Path="tests/TeklaMcp.Tests/TeklaMcp.Tests.csproj" />
+  </Folder>
+</Solution>
