@@ -38,6 +38,10 @@ namespace TeklaMcp.Bridge.Services
             {
                 job.Result.Warnings.Add(settingsWarning);
             }
+            else if (settings.UsesBuiltInLayerRules)
+            {
+                job.Result.Warnings.Add("The settings file has no layer rules; Tekla's standard rule was used (every object on layer 0).");
+            }
 
             if (p.DryRun)
             {
@@ -81,7 +85,14 @@ namespace TeklaMcp.Bridge.Services
                     progress.Report(current, job.Batch.Count, "DWG " + currentMark + " " + value.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%");
                 }
             };
-            var engine = new DwgEngine(settings, versionKey, ResolveTemplate(settings, modelPath, job.Result.Warnings), cancellation, engineProgress);
+            string? template = ResolveTemplate(settings, modelPath, job.Result.Warnings);
+            var engine = new DwgEngine(settings, versionKey, template, cancellation, engineProgress);
+            if (engine.RulesWarning != null)
+            {
+                job.Result.Warnings.Add(engine.RulesWarning);
+            }
+
+            var contentCheck = new ContentCheck(template);
             for (int i = 0; i < job.Batch.Count; i++)
             {
                 current = i;
@@ -117,9 +128,15 @@ namespace TeklaMcp.Bridge.Services
                     Log.Info("DWG export of " + LogText(file.Drawing.Mark) + " failed: " + ex.GetType().Name + ": " + LogText(ex.Message));
                 }
 
+                if (error == null)
+                {
+                    error = contentCheck.EmptyError(staged, file.Drawing.Mark);
+                }
+
                 job.Commit(file, staged, error);
             }
 
+            contentCheck.ReportUnchecked(job.Result.Warnings);
             progress.Report(job.Batch.Count, job.Batch.Count, "done");
         }
 
@@ -140,6 +157,88 @@ namespace TeklaMcp.Bridge.Services
         }
 
         private static string LogText(string? s) => (s ?? "").Replace('\r', ' ').Replace('\n', ' ');
+
+        /// <summary>
+        /// Refuses DWGs without drawing content: the engine swallows per-object errors, so a written file can still be empty.
+        /// A file counts as drawn when it has more non-viewport entities than the layer template it started from.
+        /// If the check cannot run at all (Tekla internals changed), files are kept and the result says how many were unchecked.
+        /// </summary>
+        private sealed class ContentCheck
+        {
+            private const string EmptyMessage =
+                "Tekla's DWG engine wrote a file without drawing content (only the sheet and viewports), so it was not saved. " +
+                "The empty file stays in the tool's staging folder for inspection.";
+
+            private readonly string? _templatePath;
+            private long? _baseline;
+            private string? _unavailable;
+            private int _unchecked;
+
+            public ContentCheck(string? templatePath) => _templatePath = templatePath;
+
+            public string? EmptyError(string stagedPath, string mark)
+            {
+                if (!File.Exists(stagedPath))
+                {
+                    return null; // Commit reports the missing file.
+                }
+
+                if (_unavailable != null)
+                {
+                    _unchecked++;
+                    return null;
+                }
+
+                try
+                {
+                    long baseline = Baseline();
+                    long drawn = DwgContent.CountDrawnEntities(stagedPath);
+                    Log.Info("DWG " + LogText(mark) + ": " + drawn + " drawn entities (template " + baseline + ").");
+                    return drawn > baseline ? null : EmptyMessage;
+                }
+                catch (DwgCheckUnavailableException ex)
+                {
+                    Log.Info("DWG content check unavailable: " + LogText(ex.Message));
+                    _unavailable = ex.Message;
+                    _unchecked++;
+                    return null;
+                }
+                catch (Exception ex)
+                {
+                    Log.Info("DWG read-back of " + LogText(mark) + " failed: " + ex.GetType().Name + ": " + LogText(ex.Message));
+                    return "The DWG Tekla wrote could not be read back (" + ex.GetType().Name + ": " + ex.Message +
+                           "), so it was not saved. The file stays in the tool's staging folder for inspection.";
+                }
+            }
+
+            public void ReportUnchecked(List<string> warnings)
+            {
+                if (_unchecked > 0)
+                {
+                    warnings.Add(_unchecked + " DWG file(s) were saved without the content check, because it could not run (" +
+                                 _unavailable + "). Open one to make sure it is not empty.");
+                }
+            }
+
+            /// <summary>Entities already in the layer template (0 without one): an export must add to them.</summary>
+            private long Baseline()
+            {
+                if (_baseline == null)
+                {
+                    try
+                    {
+                        _baseline = _templatePath != null && File.Exists(_templatePath) ? DwgContent.CountDrawnEntities(_templatePath) : 0;
+                    }
+                    catch (Exception ex) when (!(ex is DwgCheckUnavailableException))
+                    {
+                        // Without the template's own count an empty export cannot be told apart from the template.
+                        throw new DwgCheckUnavailableException("the layer template could not be read: " + ex.GetType().Name + ": " + ex.Message, ex);
+                    }
+                }
+
+                return _baseline.Value;
+            }
+        }
 
         private static string Describe(Exception ex)
         {

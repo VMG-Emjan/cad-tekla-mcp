@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using DrawingExport.Common.ObjectMapping;
 using DrawingExport.Common.Update.Core;
+using DrawingExport.Dwg.Update.Core;
 using DrawingExport.Dwg.Update.FileIO;
 using Tekla.Structures.Drawing;
 using TeklaMcp.Core.Output;
@@ -24,28 +25,70 @@ namespace TeklaMcp.Bridge.Services
         private readonly CancellationToken _cancellation;
         private readonly Action<double>? _onProgress;
 
+        static DwgEngine()
+        {
+            // Without this the engine converts every drawing object through WPF Application.Current.Dispatcher, which is
+            // null outside Tekla: each object then fails with a NullReferenceException that the engine swallows, and the
+            // DWG gets sheets and viewports but no lines (v1.0.0). Public switch Tekla provides for console use; process-wide,
+            // never reset, which is right for the bridge (it never hosts Tekla's UI).
+            DwgDatabaseUpdater.RunningInConsole = true;
+        }
+
         public DwgEngine(DwgExportSettings settings, string versionKey, string? templatePath, CancellationToken cancellation,
             Action<double>? onProgress = null)
         {
             _cancellation = cancellation;
             _onProgress = onProgress;
             _settings = settings;
-            _rules = string.IsNullOrWhiteSpace(settings.LayerRulesXml)
-                ? new ObjectMappingRules()
-                : ObjectMappingRules.Deserialize(settings.LayerRulesXml) ?? new ObjectMappingRules();
+            _rules = ResolveRules(settings, out string? rulesWarning);
+            RulesWarning = rulesWarning;
             _version = (Teigha.Core.DwgVersion)Enum.Parse(typeof(Teigha.Core.DwgVersion), versionKey);
             _template = templatePath == null ? null : new FileInfo(templatePath);
             _scale = DwgVersions.NormalizeScale(settings.SnapshotScale);
         }
 
-        public static string? LayerTemplateOf(DwgExportSettings settings)
+        /// <summary>Set when the layer rules of the settings could not be used and the built-in "export all" rule was taken.</summary>
+        public string? RulesWarning { get; }
+
+        /// <summary>
+        /// The engine exports only objects matched by a rule with IncludeInExport=true: no rules means an empty DWG.
+        /// Unreadable or empty rules fall back to <see cref="DwgExportSettings.ExportAllLayerRulesXml"/> (Tekla's standard rule).
+        /// </summary>
+        private static ObjectMappingRules ResolveRules(DwgExportSettings settings, out string? warning)
         {
-            if (string.IsNullOrWhiteSpace(settings.LayerRulesXml))
+            warning = null;
+            ObjectMappingRules? rules = null;
+            try
             {
-                return null;
+                rules = ObjectMappingRules.Deserialize(settings.LayerRulesXml);
+            }
+            catch (Exception ex)
+            {
+                Log.Info("DWG layer rules unreadable: " + ex.GetType().Name + ": " + ex.Message);
             }
 
-            return ObjectMappingRules.Deserialize(settings.LayerRulesXml)?.LayerTemplate;
+            if (rules?.MappingRules != null && rules.MappingRules.Count > 0)
+            {
+                return rules;
+            }
+
+            warning = "The layer rules in " + Path.GetFileName(settings.SourcePath) + " are empty or unreadable; Tekla's standard rule was used " +
+                      "(every object on layer 0, colours and line types as in Tekla).";
+            return ObjectMappingRules.Deserialize(DwgExportSettings.ExportAllLayerRulesXml)
+                   ?? throw new InvalidOperationException("Built-in DWG layer rules could not be read.");
+        }
+
+        public static string? LayerTemplateOf(DwgExportSettings settings)
+        {
+            try
+            {
+                return ObjectMappingRules.Deserialize(settings.LayerRulesXml)?.LayerTemplate;
+            }
+            catch (Exception ex)
+            {
+                Log.Info("DWG layer template unreadable: " + ex.GetType().Name + ": " + ex.Message);
+                return null;
+            }
         }
 
         /// <summary>Exports one drawing to <paramref name="outputPath"/> (synchronous).</summary>

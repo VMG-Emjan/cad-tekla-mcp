@@ -27,48 +27,48 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
 
 **Depoda yapılanlar:**
 
-- `DwgExportSettings.ExportAllLayerRulesXml`: Tekla standard kuralının aynısı; ayar dosyasında kural yoksa bu kullanılır
-  (`UsesBuiltInLayerRules = true`). `Defaults()` artık `SnapshotToModelSpace = true` (Tekla standard ile aynı).
-- Testler: ayar testleri güncellendi/eklendi; kararsız iki test düzeltildi (köprü bağlantısı 1 sn sınırına takılıyordu;
-  ortam değişkeni değiştiren test sınıfları artık paralel koşmuyor). 283/283, art arda 4 koşuda geçti.
+- Çekirdek (1. tur):
+  - `DwgExportSettings.ExportAllLayerRulesXml`: Tekla standard kuralının aynısı; ayar dosyasında kural yoksa bu kullanılır
+    (`UsesBuiltInLayerRules = true`). `Defaults()` artık `SnapshotToModelSpace = true` (Tekla standard ile aynı).
+  - Testler: ayar testleri güncellendi/eklendi; kararsız iki test düzeltildi (köprü bağlantısı 1 sn sınırına takılıyordu;
+    ortam değişkeni değiştiren test sınıfları artık paralel koşmuyor). 283/283, art arda 4 koşuda geçti.
+- Köprü (2. tur, aynı gün):
+  - `DwgEngine` statik yapıcısında `DwgDatabaseUpdater.RunningInConsole = true`.
+  - Ayar dosyasındaki kurallar boş ya da okunamazsa yerleşik "her şeyi dahil et" kuralı kullanılır ve uyarı verilir.
+  - Yeni `Services/DwgContent.cs`: yazılan DWG, Tekla'nın Teigha host'u ile geri okunup viewport dışındaki varlıklar sayılır.
+  - `DwgExportService`: sayı katman şablonunun kendi sayısından büyük değilse çizim `failed` olur ve dosya hedefe taşınmaz
+    (geçici klasörde kalır). Yeni yazılan dosya okunamazsa da `failed` olur. Denetim hiç çalışamazsa (Tekla iç yapısı
+    değişmişse) dosyalar kaydedilir ve sonuçta kaç dosyanın denetlenmediği yazılır.
+  - Bağımsız inceleme (`ecc:csharp-reviewer`): kritik bulgu yok. Kilit riski, şablon nedeniyle gizlenen boşluk ve okunamayan
+    dosya bulguları düzeltildi.
+  - 283/283 test geçiyor.
 
-**Henüz yapılmayanlar:** köprü (`DwgEngine`) değişmedi; `dist` yeniden yayınlanmadı; gerçek Tekla'da köprüyle
-yeniden denenmedi.
+**Henüz yapılmayanlar:**
+
+- Köprü düzeltmesi gerçek Tekla'da denenmedi: deneme sırasında Tekla kapalıydı (model kaydedilmemişti).
+- `dist` yeniden yayınlanmadı: açık Claude Code oturumlarının sunucuları `dist`'teki exe'leri kullanıyor.
 
 ## Sıradaki işler
 
-1. **`DwgEngine`'e bayrak:** yapıcıda (ya da `Export` başında)
-   `DrawingExport.Dwg.Update.Core.DwgDatabaseUpdater.RunningInConsole = true;`
-2. **Boş çıktıyı yakalayan denetim** (yeni `Services/DwgContent.cs`): yazılan DWG'yi Teigha ile açıp viewport dışındaki
-   varlıkları say; 0 ise o çizimi `failed` say ("DWG boş üretildi"), dosyayı hedefe taşıma. Sayım hata verirse yalnız uyarı.
-   Lab'de çalışan kod:
+1. Tekla'yı ve modeli aç (kullanıcı açar; araçlar Tekla başlatmaz). Derlenmiş sunucu + köprüyle GA ve bir assembly
+   çizimini aktar (Bash'ten; PowerShell 5.1 JSON tırnaklarını düşürür, yollar düz bölüyle):
 
-   ```csharp
-   var ht = typeof(DwgFileUpdater).Assembly.GetType("DrawingExport.Dwg.Update.TeighaHelpers.TeighaHandler", true); // internal
-   var host = (Teigha.TD.OdDbHostAppServices)ht.GetProperty("TeighaHost").GetValue(ht.GetProperty("Instance").GetValue(null));
-   using (var t = new DrawingExport.Common.Update.TeighaHelpers.OdDatabaseMemTransact(host.readFile(path)))
-   {
-       var db = (Teigha.TD.OdDbDatabase)t.Database;
-       var bt = (Teigha.TD.OdDbBlockTable)db.getBlockTableId().safeOpenObject();
-       var it = bt.newIterator();
-       for (it.start(); !it.done(); it.step())
-       {
-           var btr = (Teigha.TD.OdDbBlockTableRecord)it.getRecordId().safeOpenObject();
-           var ei = btr.newIterator();
-           for (ei.start(); !ei.done(); ei.step())
-               if (ei.objectId().safeOpenObject().isA().name() != "AcDbViewport") count++;
-       }
-   }
+   ```bash
+   R="<depo klasörü, düz bölüyle>"
+   export TEKLA_MCP_BRIDGE="$R/src/TeklaMcp.Bridge/bin/Release/net48/TeklaMcp.Bridge.exe"
+   OUT="$R/test-output/DWG-fix"
+   "$R/tests/TeklaMcp.SmokeTest/bin/Release/net10.0/TeklaMcp.SmokeTest.exe" \
+     "$R/src/TeklaMcp.Server/bin/Release/net10.0/TeklaMcp.Server.exe" \
+     "export_drawings_dwg={\"output_dir\":\"$OUT\",\"kinds\":[\"ga\"],\"group_by_kind\":true,\"name_template\":\"{mark}\",\"limit\":1}"
    ```
 
-   Lab sonucu: sağlam dosya 12 983, boş dosya 0.
-   Çağrı yeri: `DwgExportService.ExportBatch`, `engine.Export(drawing, staged)` sonrası, `job.Commit` öncesi.
-3. `settings.UsesBuiltInLayerRules` ise sonuca uyarı ekle ("ayar dosyasında katman kuralı yok, her şey 0 katmanına").
-4. İsteğe bağlı: motorun yuttuğu istisnaları görünür kılmak için DWG işi süresince `AppDomain.FirstChanceException`
-   ile `DrawingExport.*` kaynaklı istisnaları say, sonuçta uyarı olarak bildir.
-5. Derle, testleri koş; Claude Code oturumlarını kapatıp `scripts\publish.ps1` ile `dist`'i yenile.
-6. Gerçek Tekla'da GA + bir assembly çizimini köprüyle aktar; accoreconsole dökümüyle içerik denetle; Tekla arayüzünden
-   ("Export drawings") alınmış aynı çizimle katman/ölçek/model–kağıt uzayı karşılaştırması yap.
-7. `print_drawings_pdf` çıktısını da görsel denetle (benzer sessiz hata olmadığını doğrulamak için).
-8. Tam paket DWG çıkışı: hedef klasör ve ad şablonu kullanıcıdan; önce `dry_run`, sonra 20'şer, `next_offset` ile.
-9. README "Durum" bölümünü ve bu dosyayı güncelle; sürümü 1.0.1 yap.
+   Beklenen: `written` içinde dosya. Köprü günlüğünde (`%LOCALAPPDATA%\TeklaMcp\logs`) "N drawn entities" satırı olmalı.
+2. İçeriği accoreconsole dökümüyle denetle: çizgi, yazı ve INSERT sayıları ile pafta sınırları. İmkân varsa Tekla
+   arayüzünden ("Export drawings") alınmış aynı çizimle katman, ölçek ve model/kağıt uzayı karşılaştırması yap.
+3. Claude Code oturumlarını kapatıp `scripts\publish.ps1` ile `dist`'i yenile; yeni oturumda `mcp__tekla__export_drawings_dwg`
+   ile tekrar dene.
+4. `print_drawings_pdf` çıktısını da görsel denetle (benzer sessiz hata olmadığını doğrulamak için).
+5. Tam paket DWG çıkışı: hedef klasör ve ad şablonu kullanıcıdan alınır. Önce `dry_run`, sonra 20'şer, `next_offset` ile.
+6. Doğrulanınca: README "Durum" bölümünü güncelle, sürümü 1.0.1 yap.
+7. İsteğe bağlı: DWG işi süresince `AppDomain.FirstChanceException` ile `DrawingExport.*` kaynaklı istisnaları sayıp
+   sonuçta uyarı olarak bildir (motorun yuttuğu başka hataları görünür kılmak için).
