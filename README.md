@@ -7,9 +7,10 @@ onayladığı makroları çalıştırır. Ekran tıklaması (computer use) gerek
 Tasarım gereği **salt okunur**: hiçbir araç modeli kaydetmez, model nesnelerini değiştirmez, dosya silmez; çıktılar yalnız
 verilen klasöre yazılır.
 
-> **Durum (v1.0.0):** `export_drawings_dwg` bu sürümde **boş DWG** üretiyor (katmanlar ve viewport'lar var, çizim içeriği yok).
-> Nedeni bulundu, düzeltme lab'de doğrulandı ve köprüye uygulanıyor; ayrıntı ve sıradaki adımlar: [YAPILACAKLAR.md](YAPILACAKLAR.md).
-> Diğer araçlar gerçek Tekla'da denendi ve çalışıyor.
+> **Durum:** v1.0.0'da `export_drawings_dwg` **boş DWG** üretiyordu (katmanlar ve viewport'lar var, çizim içeriği yok).
+> Nedeni bulundu ve düzeltme köprüye uygulandı. Artık her dosya kaydedilmeden önce içerik açısından denetleniyor; boş
+> çıkan dosya hedefe yazılmıyor ve hata olarak bildiriliyor. Düzeltme lab'de doğrulandı, köprüyle gerçek Tekla denemesi
+> henüz yapılmadı: [YAPILACAKLAR.md](YAPILACAKLAR.md). Diğer araçlar gerçek Tekla'da denendi ve çalışıyor.
 
 ## Ne yapar
 
@@ -91,6 +92,9 @@ kapanınca köprü de kapanır. Aynı anda tek işlem çalışır; ikinci çağr
    yutulan bir `NullReferenceException` ile düşüyor. Çözüm: `DwgDatabaseUpdater.RunningInConsole = true` (Tekla'nın konsol
    kullanımı için koyduğu public alan) **ve** en az bir `IncludeInExport=true` katman kuralı (kural yoksa motor her şeyi
    atlar). Lab'de bir assembly çiziminde içerik 0 → ~13 000 varlık (10 000 çizgi, 665 yazı, tarama, blok referansları).
+6. **Boş çıktı denetimi:** motor nesne başına hataları yuttuğu için "dosya yazıldı" içeriğin yazıldığı anlamına gelmez.
+   Köprü her DWG'yi Tekla'nın Teigha host'u ile geri okur ve viewport dışındaki varlıkları sayar. Sayı katman
+   şablonunun kendi sayısından fazla değilse çizim `failed` olur ve dosya hedef klasöre taşınmaz.
 
 ## Teknolojiler
 
