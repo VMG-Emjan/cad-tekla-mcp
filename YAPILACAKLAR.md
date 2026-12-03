@@ -43,6 +43,12 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
     dosya bulguları düzeltildi.
   - 283/283 test geçiyor.
 
+- Köprü (3. tur, aynı gece) — **takılma nedeni:** Tekla motoru `catch` içinde `Trace.Assert(false, ileti)` çağırıyor;
+  köprüde varsayılan dinleyici bunu ekranda modal "Assertion Failed" kutusu olarak açıp köprüyü kilitliyordu (Tekla
+  "Creating marks..." de bekliyordu). Yeni `TeklaTrace`: köprü başında tüm dinleyicileri kaldırır, iletileri günlüğe yazar,
+  kutu açmaz; bir çizimde motor hata bildirirse sonuçta uyarı (ya da hata iletisine ek) olur. .NET 4.8'de
+  `Trace.Assert(false, …)` ile denendi: kutu açılmadı, ileti günlüğe ve sonuca geldi. 283/283 test.
+
 **Henüz yapılmayanlar:**
 
 - Köprü düzeltmesi gerçek Tekla'da denenmedi: deneme sırasında Tekla kapalıydı (model kaydedilmemişti).

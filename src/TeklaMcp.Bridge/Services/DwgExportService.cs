@@ -118,6 +118,7 @@ namespace TeklaMcp.Bridge.Services
                 progress.Report(i, job.Batch.Count, "DWG " + Wildcard.StripBrackets(file.Drawing.Mark));
                 string staged = job.StagingPathFor(i);
                 string? error = null;
+                TeklaTrace.TakeFailures(); // only this drawing's engine failures below
                 try
                 {
                     engine.Export(drawing, staged);
@@ -131,6 +132,20 @@ namespace TeklaMcp.Bridge.Services
                 if (error == null)
                 {
                     error = contentCheck.EmptyError(staged, file.Drawing.Mark);
+                }
+
+                List<string> engineFailures = TeklaTrace.TakeFailures();
+                if (engineFailures.Count > 0)
+                {
+                    string reported = "Tekla's DWG engine reported " + engineFailures.Count + " internal error(s), first: " + engineFailures[0];
+                    if (error != null)
+                    {
+                        error += " " + reported;
+                    }
+                    else
+                    {
+                        job.Result.Warnings.Add("DWG " + currentMark + ": " + reported + " The file has content; check it.");
+                    }
                 }
 
                 job.Commit(file, staged, error);

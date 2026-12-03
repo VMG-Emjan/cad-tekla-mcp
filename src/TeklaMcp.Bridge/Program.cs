@@ -28,6 +28,8 @@ namespace TeklaMcp.Bridge
             var stderr = new StreamWriter(Console.OpenStandardError(), utf8) { AutoFlush = true };
             Console.SetError(stderr);
             Log.Writer = stderr;
+            // Before any Tekla code runs: Tekla's Trace.Assert calls must never open a modal box in this process.
+            TeklaTrace.Install();
 
             string? pipeName = ArgValue(args, "--pipe");
             bool stdio = args.Contains("--stdio");
