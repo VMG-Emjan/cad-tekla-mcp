@@ -92,7 +92,10 @@ kapanınca köprü de kapanır. Aynı anda tek işlem çalışır; ikinci çağr
    yutulan bir `NullReferenceException` ile düşüyor. Çözüm: `DwgDatabaseUpdater.RunningInConsole = true` (Tekla'nın konsol
    kullanımı için koyduğu public alan) **ve** en az bir `IncludeInExport=true` katman kuralı (kural yoksa motor her şeyi
    atlar). Lab'de bir assembly çiziminde içerik 0 → ~13 000 varlık (10 000 çizgi, 665 yazı, tarama, blok referansları).
-6. **Boş çıktı denetimi:** motor nesne başına hataları yuttuğu için "dosya yazıldı" içeriğin yazıldığı anlamına gelmez.
+6. **Assert kutusu:** motor `catch` bloklarında `Trace.Assert(false, ileti)` çağırır; Tekla dışındaki bir süreçte bu ekranda
+   modal bir kutu açıp işi kilitler. Köprü başlarken tüm trace dinleyicilerini kendi dinleyicisiyle (`TeklaTrace`) değiştirir:
+   kutu açılmaz, ileti günlüğe yazılır ve sonuçta uyarı olarak bildirilir.
+7. **Boş çıktı denetimi:** motor nesne başına hataları yuttuğu için "dosya yazıldı" içeriğin yazıldığı anlamına gelmez.
    Köprü her DWG'yi Tekla'nın Teigha host'u ile geri okur ve viewport dışındaki varlıkları sayar. Sayı katman
    şablonunun kendi sayısından fazla değilse çizim `failed` olur ve dosya hedef klasöre taşınmaz.
 
