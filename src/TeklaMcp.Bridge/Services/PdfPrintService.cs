@@ -1,0 +1,101 @@
+using System;
+using System.Threading;
+using Tekla.Structures.Drawing;
+using TeklaMcp.Core.Contracts;
+using TeklaMcp.Core.Drawings;
+using TeklaMcp.Core.Protocol;
+
+namespace TeklaMcp.Bridge.Services
+{
+    /// <summary>print_drawings_pdf via DrawingHandler.PrintDrawing(drawing, DPMPrinterAttributes, file) into staging.</summary>
+    internal static class PdfPrintService
+    {
+        private static readonly TimeSpan FileWait = TimeSpan.FromSeconds(120);
+
+        public static OutputResult Print(TeklaSession session, PrintPdfParams p, IProgressSink progress, CancellationToken cancellation)
+        {
+            session.EnsureModelOpen();
+            DPMPrinterAttributes attributes = BuildAttributes(p);
+            OutputJob job = OutputJob.Prepare(session, p, ".pdf");
+            if (p.DryRun)
+            {
+                return job.DryRunResult();
+            }
+
+            try
+            {
+                job.CreateFolders();
+                for (int i = 0; i < job.Batch.Count; i++)
+                {
+                    if (cancellation.IsCancellationRequested)
+                    {
+                        job.Stop(i, "Cancelled before this drawing; the files listed in written are complete.");
+                        break;
+                    }
+
+                    var (file, drawing) = job.Batch[i];
+                    progress.Report(i, job.Batch.Count, "PDF " + Wildcard.StripBrackets(file.Drawing.Mark));
+                    string staged = job.StagingPathFor(i);
+                    job.Commit(file, staged, PrintOne(session, drawing, attributes, staged));
+                }
+
+                progress.Report(job.Batch.Count, job.Batch.Count, "done");
+            }
+            finally
+            {
+                job.Finish();
+            }
+
+            return job.Result;
+        }
+
+        private static string? PrintOne(TeklaSession session, Drawing drawing, DPMPrinterAttributes attributes, string staged)
+        {
+            try
+            {
+                if (!session.Drawings.PrintDrawing(drawing, attributes, staged))
+                {
+                    return "Tekla PrintDrawing returned false.";
+                }
+
+                return OutputJob.WaitForFile(staged, FileWait, isPdf: true)
+                    ? null
+                    : "No complete PDF appeared within " + FileWait.TotalSeconds + " s (it may still be printing; nothing was replaced).";
+            }
+            catch (Exception ex)
+            {
+                return "PrintDrawing failed: " + ex.Message;
+            }
+        }
+
+        internal static DPMPrinterAttributes BuildAttributes(PrintPdfParams p) => new DPMPrinterAttributes
+        {
+            OutputType = DotPrintOutputType.PDF,
+            PaperSize = ParseEnum<DotPrintPaperSize>(p.PaperSize, "paper_size"),
+            ColorMode = ParseEnum<DotPrintColor>(p.Color, "color"),
+            Orientation = ParseEnum<DotPrintOrientationType>(p.Orientation, "orientation"),
+            ScalingMethod = DotPrintScalingType.Auto,
+            ScaleFactor = 1.0,
+            NumberOfCopies = 1,
+            OpenFileWhenFinished = false,
+            PrintToMultipleSheet = DotPrintToMultipleSheet.Off,
+        };
+
+        private static T ParseEnum<T>(string? value, string parameter) where T : struct
+        {
+            string normalized = (value ?? "").Replace("_", "").Replace(" ", "").Replace("-", "");
+            if (normalized.Equals("grayscale", StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = "GreyScale";
+            }
+
+            if (normalized.Length > 0 && Enum.TryParse(normalized, ignoreCase: true, out T parsed) && Enum.IsDefined(typeof(T), parsed))
+            {
+                return parsed;
+            }
+
+            throw new BridgeException(ErrorCodes.InvalidArgument,
+                parameter + " must be one of: " + string.Join(", ", Enum.GetNames(typeof(T))) + " (got '" + value + "').");
+        }
+    }
+}

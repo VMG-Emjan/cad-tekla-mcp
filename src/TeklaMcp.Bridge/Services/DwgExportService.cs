@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using Tekla.Structures.Drawing;
+using Tekla.Structures.Model.Operations;
+using TeklaMcp.Core.Contracts;
+using TeklaMcp.Core.Drawings;
+using TeklaMcp.Core.Output;
+using TeklaMcp.Core.Protocol;
+
+namespace TeklaMcp.Bridge.Services
+{
+    /// <summary>
+    /// export_drawings_dwg. Tekla's Open API has no DWG export method; the Export drawings dialog calls
+    /// DrawingExport.Dwg.Update.FileIO.DwgFileUpdater.ExportDwgToFile (Tekla bin, .NET 4.8) once per drawing.
+    /// The bridge calls the same engine directly, with layer rules from a *.dwgsetting file, so no UI, macro or
+    /// Document manager selection is involved. Like the dialog, the engine opens each drawing in the background
+    /// and closes it again (without saving - CloseActiveDrawing() is CloseActiveDrawing(false)); therefore no drawing may
+    /// be open in Tekla while exporting, and the batch stops whenever a drawing is open. This tool never closes drawings.
+    /// </summary>
+    internal static class DwgExportService
+    {
+        public const string SettingsExtension = ".dwgsetting";
+
+        public static OutputResult Export(TeklaSession session, ExportDwgParams p, IProgressSink progress, CancellationToken cancellation)
+        {
+            session.EnsureModelOpen();
+            string modelPath = session.Model.GetInfo().ModelPath;
+            DwgExportSettings settings = LoadSettings(p.Settings, modelPath, out string? settingsWarning);
+            string versionKey = string.IsNullOrWhiteSpace(p.DwgVersion) ? DwgVersions.ToKey(settings.FileVersion) : DwgVersions.ToKey(p.DwgVersion!);
+
+            OutputJob job = OutputJob.Prepare(session, p, ".dwg");
+            job.Result.Warnings.Insert(0, "DWG settings: " + settings.SourcePath + ", AutoCAD " + DwgVersions.ToYear(versionKey) + ".");
+            if (settingsWarning != null)
+            {
+                job.Result.Warnings.Add(settingsWarning);
+            }
+
+            if (p.DryRun)
+            {
+                return job.DryRunResult();
+            }
+
+            Drawing? open = session.Drawings.GetActiveDrawing();
+            if (open != null)
+            {
+                throw new BridgeException(ErrorCodes.DrawingOpen,
+                    "A drawing is open in Tekla (" + Wildcard.StripBrackets(open.Mark) + "). Close it first: the DWG export opens and closes " +
+                    "each drawing in the background and must not touch a drawing you are editing.");
+            }
+
+            try
+            {
+                job.CreateFolders();
+                ExportBatch(session, job, settings, versionKey, modelPath, progress, cancellation);
+                AddNumberingHint(job.Result);
+            }
+            finally
+            {
+                job.Finish();
+            }
+
+            return job.Result;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ExportBatch(TeklaSession session, OutputJob job, DwgExportSettings settings, string versionKey, string modelPath,
+            IProgressSink progress, CancellationToken cancellation)
+        {
+            int current = 0;
+            string currentMark = "";
+            DateTime lastReport = DateTime.MinValue;
+            Action<double> engineProgress = value =>
+            {
+                if (DateTime.UtcNow - lastReport >= TimeSpan.FromSeconds(5))
+                {
+                    lastReport = DateTime.UtcNow;
+                    progress.Report(current, job.Batch.Count, "DWG " + currentMark + " " + value.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%");
+                }
+            };
+            var engine = new DwgEngine(settings, versionKey, ResolveTemplate(settings, modelPath, job.Result.Warnings), cancellation, engineProgress);
+            for (int i = 0; i < job.Batch.Count; i++)
+            {
+                current = i;
+                if (cancellation.IsCancellationRequested)
+                {
+                    job.Stop(i, "Cancelled before this drawing; the files listed in written are complete.");
+                    break;
+                }
+
+                // A drawing may be open: opened by the user meanwhile, or left open by a failed export. Never close it
+                // (it could be the user's, with unsaved edits): stop and report.
+                Drawing? open = ActiveDrawing(session, out bool unknown);
+                if (open != null || unknown)
+                {
+                    job.Stop(i, open != null
+                        ? "A drawing is open in Tekla (" + Wildcard.StripBrackets(open.Mark) + "); stopped without touching it. Close it in Tekla and continue with next_offset."
+                        : "Could not check whether a drawing is open in Tekla; stopped to be safe.");
+                    break;
+                }
+
+                var (file, drawing) = job.Batch[i];
+                currentMark = Wildcard.StripBrackets(file.Drawing.Mark);
+                progress.Report(i, job.Batch.Count, "DWG " + Wildcard.StripBrackets(file.Drawing.Mark));
+                string staged = job.StagingPathFor(i);
+                string? error = null;
+                try
+                {
+                    engine.Export(drawing, staged);
+                }
+                catch (Exception ex)
+                {
+                    error = Describe(ex);
+                    Log.Info("DWG export of " + LogText(file.Drawing.Mark) + " failed: " + ex.GetType().Name + ": " + LogText(ex.Message));
+                }
+
+                job.Commit(file, staged, error);
+            }
+
+            progress.Report(job.Batch.Count, job.Batch.Count, "done");
+        }
+
+        /// <summary>The active drawing; if it cannot be read, assume one is open (fail closed: stop, touch nothing).</summary>
+        private static Drawing? ActiveDrawing(TeklaSession session, out bool unknown)
+        {
+            unknown = false;
+            try
+            {
+                return session.Drawings.GetActiveDrawing();
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Could not read the active drawing: " + ex.Message);
+                unknown = true;
+                return null;
+            }
+        }
+
+        private static string LogText(string? s) => (s ?? "").Replace('\r', ' ').Replace('\n', ' ');
+
+        private static string Describe(Exception ex)
+        {
+            Exception e = ex is System.Reflection.TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+            if (e.GetType().Name == "CannotPerformOperationDrawingNotUpToDateException")
+            {
+                return "Tekla refuses to open this drawing until it is updated (" + e.Message + "). " +
+                       "Typical cause: model numbering is not up to date. Updating drawings or running numbering changes the model, " +
+                       "so this tool does not do it.";
+            }
+
+            return e.GetType().Name + ": " + e.Message;
+        }
+
+        private static void AddNumberingHint(OutputResult result)
+        {
+            if (result.Failed.Count == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                if (!Operation.IsNumberingUpToDateAll())
+                {
+                    result.Warnings.Add("Model numbering is not up to date; Tekla will not open assembly/single drawings until numbering " +
+                                        "is run in Tekla (a model change – decide yourself).");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info("numbering check: " + ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------ settings
+
+        internal static DwgExportSettings LoadSettings(string? requested, string modelPath, out string? warning)
+        {
+            warning = null;
+            string name = string.IsNullOrWhiteSpace(requested) ? "standard" : requested!.Trim();
+            if (name.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                throw new BridgeException(ErrorCodes.InvalidArgument, "settings must be a local file, not a network (UNC) path.");
+            }
+
+            if (Path.IsPathRooted(name))
+            {
+                if (!name.EndsWith(SettingsExtension, StringComparison.OrdinalIgnoreCase) || !File.Exists(name))
+                {
+                    throw new BridgeException(ErrorCodes.NotFound, "DWG settings file not found: " + name);
+                }
+
+                return DwgExportSettings.Parse(File.ReadAllText(name), name);
+            }
+
+            if (name.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || name.Contains(".."))
+            {
+                throw new BridgeException(ErrorCodes.InvalidArgument, "settings must be a settings name (e.g. \"standard\") or an absolute *.dwgsetting path.");
+            }
+
+            string fileName = name.EndsWith(SettingsExtension, StringComparison.OrdinalIgnoreCase) ? name : name + SettingsExtension;
+            List<string> folders = SettingsFolders(modelPath);
+            string? found = folders.Select(f => Path.Combine(f, fileName)).FirstOrDefault(File.Exists);
+            if (found != null)
+            {
+                return DwgExportSettings.Parse(File.ReadAllText(found), found);
+            }
+
+            if (string.Equals(name, "standard", StringComparison.OrdinalIgnoreCase))
+            {
+                warning = "No standard.dwgsetting found; Tekla default layer rules were used.";
+                return DwgExportSettings.Defaults();
+            }
+
+            var available = folders.Where(Directory.Exists)
+                .SelectMany(f => Directory.EnumerateFiles(f, "*" + SettingsExtension))
+                .Select(Path.GetFileNameWithoutExtension).OfType<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n).ToList();
+            throw new BridgeException(ErrorCodes.NotFound, "DWG settings '" + name + "' not found.", new { available, searched = folders });
+        }
+
+        /// <summary>Model folder (+attributes) first, then XS_PROJECT, XS_FIRM and XS_SYSTEM folders (and their drawing_settings).</summary>
+        private static List<string> SettingsFolders(string modelPath)
+        {
+            var folders = new List<string> { modelPath, Path.Combine(modelPath, "attributes") };
+            foreach (string option in new[] { "XS_PROJECT", "XS_FIRM", "XS_SYSTEM" })
+            {
+                string raw = StatusService.Option(option) ?? "";
+                foreach (string part in raw.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string dir = Environment.ExpandEnvironmentVariables(part.Trim());
+                    if (dir.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    folders.Add(dir);
+                    folders.Add(Path.Combine(dir, "drawing_settings"));
+                }
+            }
+
+            return folders.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static string? ResolveTemplate(DwgExportSettings settings, string modelPath, List<string> warnings)
+        {
+            string? template = DwgEngine.LayerTemplateOf(settings);
+            if (string.IsNullOrWhiteSpace(template))
+            {
+                return null;
+            }
+
+            if (template!.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                warnings.Add("Layer template on a network path was ignored: " + template);
+                return null;
+            }
+
+            string candidate = Path.IsPathRooted(template) ? template :
+                new[] { Path.GetDirectoryName(settings.SourcePath) ?? "", modelPath }.Select(d => Path.Combine(d, template)).FirstOrDefault(File.Exists) ?? "";
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            warnings.Add("Layer template '" + template + "' from the settings was not found; exported without a template.");
+            return null;
+        }
+    }
+}

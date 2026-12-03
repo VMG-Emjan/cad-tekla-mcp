@@ -1,0 +1,76 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The only process that talks to Tekla. Tekla Open API external connections are
+    supported on .NET Framework 4.8, so this stays net48 / x64.
+    Protocol: one JSON object per line on stdin/stdout (see TeklaMcp.Core.Protocol).
+
+    Tekla assemblies are referenced from the local installation (not NuGet): the
+    Tekla.Structures 2026.0.4 NuGet package depends on Trimble.Remoting 4.0.20 which is
+    not published on nuget.org, and the installed DLLs always match the running Tekla.
+    They are NOT copied to the output; TeklaAssemblyResolver loads them from the
+    Tekla bin folder at runtime.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>TeklaMcp.Bridge</RootNamespace>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <TeklaBinDir Condition="'$(TeklaBinDir)' == ''">C:\TeklaStructures\2026.0\bin</TeklaBinDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Tekla.Structures">
+      <HintPath>$(TeklaBinDir)\Net48Runtime\Tekla.Structures.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Tekla.Structures.Model">
+      <HintPath>$(TeklaBinDir)\Tekla.Structures.Model.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Tekla.Structures.Drawing">
+      <HintPath>$(TeklaBinDir)\Tekla.Structures.Drawing.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Tekla.Structures.Datatype">
+      <HintPath>$(TeklaBinDir)\Tekla.Structures.Datatype.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Tekla.Common.Geometry">
+      <HintPath>$(TeklaBinDir)\Tekla.Common.Geometry.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Tekla.Structures.Geometry3d.Compatibility">
+      <HintPath>$(TeklaBinDir)\Tekla.Structures.Geometry3d.Compatibility.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="netstandard" />
+    <Reference Include="DrawingExport.Dwg.Update">
+      <HintPath>$(TeklaBinDir)\DrawingExport.Dwg.Update.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="DrawingExport.Common">
+      <HintPath>$(TeklaBinDir)\DrawingExport.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="DrawingExport.Common.ObjectMapping">
+      <HintPath>$(TeklaBinDir)\DrawingExport.Common.ObjectMapping.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TD_SwigCoreMgd">
+      <HintPath>$(TeklaBinDir)\ExternalDeps\Teigha\TD_SwigCoreMgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TD_SwigDbMgd">
+      <HintPath>$(TeklaBinDir)\ExternalDeps\Teigha\TD_SwigDbMgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TeklaMcp.Core\TeklaMcp.Core.csproj" />
+  </ItemGroup>
+
+</Project>

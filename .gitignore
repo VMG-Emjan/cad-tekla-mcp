@@ -1,0 +1,36 @@
+# derleme çıktıları
+bin/
+obj/
+dist/
+publish/
+TestResults/
+coverage/
+*.coverage
+coverage*.xml
+coverage*.json
+
+# IDE / yerel yapılandırma
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.env
+.env.*
+.mcp.json
+.claude/
+
+# çıktı, deneme ve günlük dosyaları (gerçek proje verisi içerebilir)
+test-output/
+*.log
+*.dwg
+*.dxf
+*.dwl
+*.dwl2
+*.bak
+*.pdf
+*.db1
+*.db2
+
+# makro onay listesi ve çalıştırma kopyaları kullanıcıya özeldir
+macro-allowlist.txt
