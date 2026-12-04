@@ -1,265 +1,273 @@
 # Tekla MCP
 
-Tekla Structures 2026 için **MCP sunucusu**. Claude Code (ya da başka bir MCP istemcisi) açık Tekla oturumundan çizim
-listesini okur, PDF basar, DWG'ye aktarır, model görünüşlerini ve bir aks aralığındaki parçaları sorgular, kullanıcının
-onayladığı makroları çalıştırır. Ekran tıklaması (computer use) gerekmez.
+An **MCP server** for Tekla Structures 2026. Claude Code (or another MCP client) reads the drawing list from the open
+Tekla session, prints PDFs, exports to DWG, queries model views and the parts in a grid line (aks) range, and runs
+macros the user has approved. No screen clicking (computer use) is needed.
 
-Tasarım gereği **salt okunur**: hiçbir araç modeli kaydetmez, model nesnelerini değiştirmez, dosya silmez; çıktılar yalnız
-verilen klasöre yazılır.
+**Read-only** by design: no tool saves the model, modifies model objects or deletes files; output is written only to
+the given folder.
 
-> **Durum:** v1.0.0'da `export_drawings_dwg` **boş DWG** üretiyordu (katmanlar ve viewport'lar var, çizim içeriği yok).
-> Nedenleri bulundu ve düzeltildi (aşağıda *DWG dışa aktarma: araştırma* 5–8). Artık her dosya kaydedilmeden önce içerik
-> açısından denetleniyor; boş çıkan dosya hedefe yazılmıyor. **Gerçek Tekla'da doğrulandı:** bir assembly çizimi
-> (~13 000 varlık) ve GA (~464 000 varlık) dolu DWG olarak alındı. **Tekla arayüzüyle kör karşılaştırma:** Trimble'ın
-> "Engineering LOD350 Sample Project" modelindeki 4 GA çizimi hem MCP ile hem Tekla'nın "Export drawings" diyaloğuyla
-> (aynı `standard` ayarı) alındı; AutoCAD dökümleri (varlık sayıları, sınırlar, katmanlar, bütün yazılar) dördünde de
-> birebir aynı, üçünde dosya boyutu da byte byte aynı. Toplu iş henüz denenmedi: [YAPILACAKLAR.md](YAPILACAKLAR.md).
+> **Status:** In v1.0.0, `export_drawings_dwg` produced **empty DWGs** (layers and viewports present, no drawing content).
+> The causes were found and fixed (see *DWG export: investigation* 5–8 below). Every file is now checked for content
+> before it is saved; a file that comes out empty is not written to the target. **Verified in real Tekla:** an assembly
+> drawing (~13,000 entities) and a GA (~464,000 entities) were exported as populated DWGs. **Blind comparison with the
+> Tekla UI:** 4 GA drawings from Trimble's "Engineering LOD350 Sample Project" model were exported both with the MCP and
+> with Tekla's "Export drawings" dialog (same `standard` setting); the AutoCAD dumps (entity counts, extents, layers, all
+> text) were identical in all four, and in three of them the file size was also identical byte for byte. A batch job
+> has not been tried yet: [YAPILACAKLAR.md](YAPILACAKLAR.md).
 
-## Ne yapar
+## What it does
 
-| Araç | Ne yapar | Tekla'ya etkisi |
+| Tool | What it does | Effect on Tekla |
 |---|---|---|
-| `tekla_status` | Tekla çalışıyor mu, açık model, sürüm, açık çizim, makro/plot klasörleri, meşgul mü | Yok (okuma) |
-| `list_drawings` | Çizim listesi: id, tür (ga/assembly/single/cast_unit/multi), mark, ad, başlıklar, pafta boyutu, tarihler, güncellik, plot dosya adı. Filtre + sayfalama | Yok (okuma) |
-| `print_drawings_pdf` | Seçili çizimleri PDF basar (`DrawingHandler.PrintDrawing`) | Tekla çizimin "çıktı tarihi"ni işleyebilir |
-| `export_drawings_dwg` | Seçili çizimleri 2D DWG'ye aktarır (Tekla'nın kendi DWG motoru) | Çizimi arka planda açar, **kaydetmeden** kapatır |
-| `list_views` | Model görünüşleri: derinlik (up/down), work area | Yok (okuma) |
-| `get_view_properties` | Bir görünüşün tüm özellikleri (koordinat sistemleri, filtre, görünürlük) | Yok (okuma) |
-| `query_parts` | Kutu ya da aks aralığındaki (`"G/2-6"`) parçalar: profil, ad, malzeme, sınıf, faz, poz, boy, sınırlar | Yok (okuma) |
-| `run_macro` | Kullanıcının **onayladığı** (SHA-256) makroyu çalıştırır | Makronun yaptığı kadar |
+| `tekla_status` | Whether Tekla is running, open model, version, open drawing, macro/plot folders, whether it is busy | None (read) |
+| `list_drawings` | Drawing list: id, kind (ga/assembly/single/cast_unit/multi), mark, name, titles, sheet size, dates, up-to-date status, plot file name. Filter + paging | None (read) |
+| `print_drawings_pdf` | Prints the selected drawings to PDF (`DrawingHandler.PrintDrawing`) | Tekla may record the drawing's "output date" |
+| `export_drawings_dwg` | Exports the selected drawings to 2D DWG (Tekla's own DWG engine) | Opens the drawing in the background and closes it **without saving** |
+| `list_views` | Model views: depth (up/down), work area | None (read) |
+| `get_view_properties` | All properties of a view (coordinate systems, filter, visibility) | None (read) |
+| `query_parts` | Parts in a box or grid range (`"G/2-6"`): profile, name, material, class, phase, position, length, extents | None (read) |
+| `run_macro` | Runs a macro the user has **approved** (SHA-256) | Whatever the macro does |
 
-Çıktı araçlarının ortak parametreleri: `output_dir` (mutlak yol), çizim seçimi (`drawing_ids` | `use_tekla_selection` |
-filtre | `all_drawings=true` — tam olarak biri), `name_template` (`{plot_file_name}` `{mark}` `{name}` `{title1..3}` `{kind}` `{id}`),
-`group_by_kind` (paket klasörleri: `1-General Arrangement Drawings`, `2-Assembly Drawings`, `3-Single Drawings`, …),
-`kind_folders`, `overwrite`, `skip_existing`, `dry_run`, `offset`/`limit` (sonuçtaki `next_offset` ile devam).
+Common parameters of the output tools: `output_dir` (absolute path), drawing selection (`drawing_ids` | `use_tekla_selection` |
+filter | `all_drawings=true` — exactly one), `name_template` (`{plot_file_name}` `{mark}` `{name}` `{title1..3}` `{kind}` `{id}`),
+`group_by_kind` (package folders: `1-General Arrangement Drawings`, `2-Assembly Drawings`, `3-Single Drawings`, …),
+`kind_folders`, `overwrite`, `skip_existing`, `dry_run`, `offset`/`limit` (continue with `next_offset` from the result).
 
-## Güvenlik kuralları ve nasıl uygulandıkları
+## Safety rules and how they are enforced
 
-| Kural | Uygulama |
+| Rule | Enforcement |
 |---|---|
-| Model kaydedilmez | Köprüde `Save`/`CommitChanges` çağrısı yok. DWG motoru çizimi `CloseActiveDrawing()` ile kapatır = `CloseActiveDrawing(false)` (IL ile doğrulandı), yani kaydetmez. |
-| Model nesneleri değişmez | `Modify/Insert/Delete`, numaralandırma, çizim güncelleme yok. Tekla'nın açamadığı çizimler (ör. numaralandırma güncel değil) "failed" olarak raporlanır; güncelleme yapılmaz. |
-| Silme yok | Kullanıcı dosyası silinmez. Yalnız aracın kendi **boş** geçici klasörü (`output_dir\.tekla-mcp-staging-*`) iş bitince kaldırılır; dolu kalırsa uyarı verilir, dokunulmaz. |
-| Yalnız `output_dir`'e yazılır | Mutlak yerel yol zorunlu; sürücü kökü, `C:\TeklaStructures`, `Program Files`, `Windows`, `ProgramData\Trimble` reddedilir; 8.3 kısa adlar, `:` (ADS), UNC (izin listesinde değilse) reddedilir; junction/symlink ve gerçek (fiziksel) yol `GetFinalPathNameByHandle` ile kontrol edilir; dosya adları temizlenir; her hedef yolun `output_dir` içinde olduğu doğrulanır. İsteğe bağlı izin kökleri: `TEKLA_MCP_OUTPUT_ROOTS`. |
-| Üzerine yazma yalnız `overwrite=true` ile | Var olan hedef varsa çağrı **hiçbir şey yazmadan** çakışma listesini döner (`OUTPUT_CONFLICT`). `skip_existing=true` var olanları atlar (devam etmek için). Tekla önce boş geçici klasöre yazar, sonra dosya hedefe taşınır; Tekla hiçbir zaman var olan dosyayı görmez. |
-| Makrolar | `run_macro` yalnız SHA-256'sı kullanıcının onay listesinde olan makroyu çalıştırır; onayı yalnız kullanıcı ekleyebilir. Doğrulanan baytlar özel bir kopyaya yazılır, Tekla bitirene kadar yazmaya/silmeye kapalı tutulur ve mutlak yolla çalıştırılır. Statik tarayıcı yalnız bilgi verir. |
+| The model is not saved | There is no `Save`/`CommitChanges` call in the bridge. The DWG engine closes the drawing with `CloseActiveDrawing()` = `CloseActiveDrawing(false)` (verified via IL), i.e. it does not save. |
+| Model objects are not modified | No `Modify/Insert/Delete`, numbering or drawing update. Drawings that Tekla cannot open (e.g. numbering not up to date) are reported as "failed"; no update is done. |
+| No deletion | No user file is deleted. Only the tool's own **empty** temporary folder (`output_dir\.tekla-mcp-staging-*`) is removed when the job finishes; if it is not empty a warning is given and it is left untouched. |
+| Writes only to `output_dir` | An absolute local path is required; drive roots, `C:\TeklaStructures`, `Program Files`, `Windows`, `ProgramData\Trimble` are rejected; 8.3 short names, `:` (ADS), UNC (unless on the allow list) are rejected; junctions/symlinks and the real (physical) path are checked with `GetFinalPathNameByHandle`; file names are sanitized; every target path is verified to be inside `output_dir`. Optional allowed roots: `TEKLA_MCP_OUTPUT_ROOTS`. |
+| Overwrite only with `overwrite=true` | If a target already exists, the call returns the conflict list **without writing anything** (`OUTPUT_CONFLICT`). `skip_existing=true` skips existing ones (to resume). Tekla first writes to an empty temporary folder, then the file is moved to the target; Tekla never sees an existing file. |
+| Macros | `run_macro` only runs a macro whose SHA-256 is on the user's approval list; only the user can add an approval. The verified bytes are written to a private copy, kept locked against writing/deletion until Tekla finishes, and run via an absolute path. The static scanner is informational only. |
 
-Bilinen yan etkiler (Tekla'nın kendi davranışı, dosyaya yazılmaz):
-- PDF basmak ve DWG motorunun çizimi açıp kapatması Tekla'da çizimi "değişmiş" gibi işaretleyebilir. Tekla kapanırken
-  "değişiklikleri kaydet?" diye sorarsa **Hayır** demek model dosyasını değiştirmez. Eski sürüm modelde **Evet**, modeli
-  2026'ya yükseltir (geri alınamaz).
-- Sunucu günlükleri `%LOCALAPPDATA%\TeklaMcp\logs` altına yazılır (`TEKLA_MCP_LOG_DIR=off` kapatır). Onaylı makronun
-  çalıştırılan kopyası `%LOCALAPPDATA%\TeklaMcp\macro-run\<sha256>\` altındadır.
+Known side effects (Tekla's own behaviour, nothing is written to file):
+- Printing a PDF and the DWG engine opening and closing a drawing can mark the drawing as "modified" in Tekla. If Tekla
+  asks "save changes?" when closing, answering **No** does not change the model file. On an older-version model, **Yes**
+  upgrades the model to 2026 (irreversible).
+- Server logs are written under `%LOCALAPPDATA%\TeklaMcp\logs` (`TEKLA_MCP_LOG_DIR=off` disables them). The executed copy
+  of an approved macro is under `%LOCALAPPDATA%\TeklaMcp\macro-run\<sha256>\`.
 
-## Mimari
+## Architecture
 
 ```
 Claude Code ──stdio/MCP──► TeklaMcp.Server.exe (.NET 10)
-                                │ named pipe (yalnız aynı Windows kullanıcısı, tek bağlantı, istemci pid doğrulanır)
-                                ▼  satır başına bir JSON
+                                │ named pipe (same Windows user only, single connection, client pid verified)
+                                ▼  one JSON per line
                           TeklaMcp.Bridge.exe (.NET Framework 4.8, x64) ──Tekla Open API──► TeklaStructures.exe
-                                                                       └─ Tekla DWG motoru (DrawingExport.Dwg.Update + Teigha)
+                                                                       └─ Tekla DWG engine (DrawingExport.Dwg.Update + Teigha)
 ```
 
-- `src/TeklaMcp.Core` (netstandard2.0): protokol, DTO'lar, filtreler, çıktı planlama/yol güvenliği, aks çözümleyici,
-  makro onay listesi ve tarayıcı. Tekla'dan bağımsız; testlerin çoğu burada.
-- `src/TeklaMcp.Bridge` (net48): Tekla API'sini kullanan tek süreç. Tekla dll'leri NuGet'ten değil **kurulu Tekla'dan**
-  çalışma anında yüklenir (`TeklaAssemblyResolver`): Tekla 2026.0.4 NuGet paketi nuget.org'da olmayan
-  `Trimble.Remoting 4.0.20`'ye bağlı ve kurulu dll'ler çalışan Tekla ile her zaman aynı sürümdür.
-- `src/TeklaMcp.Server` (net10): resmi C# MCP SDK (`ModelContextProtocol` 2.4), araçlar, köprü yönetimi.
+- `src/TeklaMcp.Core` (netstandard2.0): protocol, DTOs, filters, output planning/path safety, grid resolver,
+  macro approval list and scanner. Independent of Tekla; most of the tests are here.
+- `src/TeklaMcp.Bridge` (net48): the only process that uses the Tekla API. Tekla dlls are loaded at runtime **from the
+  installed Tekla**, not from NuGet (`TeklaAssemblyResolver`): the Tekla 2026.0.4 NuGet package depends on
+  `Trimble.Remoting 4.0.20`, which is not on nuget.org, and the installed dlls always match the running Tekla version.
+- `src/TeklaMcp.Server` (net10): the official C# MCP SDK (`ModelContextProtocol` 2.4), tools, bridge management.
 
-Neden iki süreç? Tekla Open API dış uygulamalarda .NET Framework 4.8 ister; MCP SDK en iyi modern .NET'te çalışır.
-Ayrık süreç sayesinde Tekla takılırsa sunucu yanıt vermeye devam eder, köprü yeniden başlatılabilir (Tekla'ya dokunmadan).
-Protokol stdout yerine named pipe'tan geçer çünkü Tekla'nın DWG motoru (Teigha) ilerlemeyi doğrudan stdout'a basar.
+Why two processes? The Tekla Open API requires .NET Framework 4.8 in external applications; the MCP SDK works best on
+modern .NET. Thanks to the separate process, if Tekla hangs the server keeps responding and the bridge can be restarted
+(without touching Tekla). The protocol goes over a named pipe instead of stdout because Tekla's DWG engine (Teigha)
+prints progress directly to stdout.
 
-Zaman aşımı "hareketsizlik" temellidir: her ilerleme mesajı sayacı sıfırlar (PDF 5 dk; DWG 60 dk, Tekla motorunun kendi
-ilerlemesi de iletilir). Aşılırsa köprüden iptal istenir; köprü çizimler arasında durur ve bitenleri döner (`stopped=true`).
-Cevap gelmezse köprü öldürülür (genel 3 dk, DWG'de 30 dk sonra). Köprüyü öldürmek Tekla'yı durdurmaz: DWG motorunun arka
-planda açtığı çizim açık kalabilir (`tekla_status` → `open_drawing`). Köprü bir Windows iş nesnesine bağlıdır; sunucu
-kapanınca köprü de kapanır. Aynı anda tek işlem çalışır; ikinci çağrı `BUSY` alır.
+Timeouts are "inactivity" based: every progress message resets the counter (PDF 5 min; DWG 60 min, with the Tekla engine's
+own progress also forwarded). If exceeded, cancellation is requested from the bridge; the bridge stops between drawings
+and returns the finished ones (`stopped=true`). If no answer comes, the bridge is killed (after 3 min in general, 30 min
+for DWG). Killing the bridge does not stop Tekla: a drawing the DWG engine opened in the background may stay open
+(`tekla_status` → `open_drawing`). The bridge is attached to a Windows job object; when the server closes, the bridge closes
+too. Only one operation runs at a time; a second call gets `BUSY`.
 
-## DWG dışa aktarma: araştırma
+## DWG export: investigation
 
-1. Tekla Open API'de DWG dışa aktarma metodu **yok** (yansıma ile tarandı).
-2. `Operation.RunMacro` ile makro denendi: makro Tekla sürecinde **ayrı bir AppDomain**'de çalışıyor; "Export drawings"
-   diyaloğu Document Manager'da **seçili** çizimleri aktarıyor ve seçim dışarıdan ayarlanamıyor
-   (`DocumentManagerController.SetSelectedDrawings` uzaktan çağrılınca WPF iş parçacığı hatası veriyor).
-3. Diyaloğun arkasındaki motor: `DrawingExport.Dwg.Update.FileIO.DwgFileUpdater.ExportDwgToFile(drawing, …)` (Tekla bin,
-   .NET 4.8, public static). Köprü bu motoru çizim çizim **doğrudan** çağırır; katman kuralları `*.dwgsetting`
-   dosyasından (`settings`, varsayılan `standard`) okunur.
-4. Motor her çizimi arka planda açıp kaydetmeden kapatır. Bu yüzden Tekla'da açık çizim varken çalışmaz (`DRAWING_OPEN`);
-   her çizimden önce yeniden bakar, açık bir çizim görürse durur. Araç hiçbir çizimi kendisi kapatmaz.
-5. **Boş DWG sorunu (v1.0.0):** motor çizgileri Tekla'dan gRPC ile alıyor (sunum modeli; sağlam geliyor), sonra her parçayı
-   `DwgDatabaseUpdater.CheckObject` ile bloğa çeviriyor. Bu adım `RunningInConsole` bayrağı false iken WPF
-   `Application.Current.Dispatcher` kullanıyor; Tekla dışındaki bir süreçte bu null olduğundan **her parça** sessizce
-   yutulan bir `NullReferenceException` ile düşüyor. Çözüm: `DwgDatabaseUpdater.RunningInConsole = true` (Tekla'nın konsol
-   kullanımı için koyduğu public alan) **ve** en az bir `IncludeInExport=true` katman kuralı (kural yoksa motor her şeyi
-   atlar). Lab'de bir assembly çiziminde içerik 0 → ~13 000 varlık (10 000 çizgi, 665 yazı, tarama, blok referansları).
-6. **Assert kutusu:** motor `catch` bloklarında `Trace.Assert(false, ileti)` çağırır; Tekla dışındaki bir süreçte bu ekranda
-   modal bir kutu açıp işi kilitler. Köprü başlarken tüm trace dinleyicilerini kendi dinleyicisiyle (`TeklaTrace`) değiştirir:
-   kutu açılmaz, ileti günlüğe yazılır ve sonuçta uyarı olarak bildirilir.
-7. **Sunum sunucusu portu:** motor çizgileri Tekla'daki gRPC "drawing presentation" sunucusundan alır; portu
-   `HKCU\Software\Trimble\Tekla Structures\<sürüm>\Drawings\PresentationPlugin\<SESSIONNAME|Default>\GrpcServerPort`
-   değerinden okur. Tekla bu değeri her zaman yazmıyor (sunucu çalışırken değer yok → boş DWG). Köprü önce bağlantıyı
-   dener; olmazsa yalnız çalışan Tekla sürecinin dinlediği portlarda `Ping` atar, cevap vereni bu iş için yazar ve iş
-   bitince eski değeri geri koyar (bu arada Tekla değiştirdiyse dokunmaz).
-8. **Boş çıktı denetimi:** motor nesne başına hataları yuttuğu için "dosya yazıldı" içeriğin yazıldığı anlamına gelmez.
-   Köprü her DWG'yi Tekla'nın Teigha host'u ile geri okur ve viewport dışındaki varlıkları sayar. Sayı katman
-   şablonunun kendi sayısından fazla değilse çizim `failed` olur ve dosya hedef klasöre taşınmaz.
+1. The Tekla Open API has **no** DWG export method (scanned with reflection).
+2. A macro via `Operation.RunMacro` was tried: the macro runs in a **separate AppDomain** in the Tekla process; the "Export
+   drawings" dialog exports the drawings **selected** in Document Manager, and the selection cannot be set from outside
+   (`DocumentManagerController.SetSelectedDrawings` throws a WPF threading error when called remotely).
+3. The engine behind the dialog: `DrawingExport.Dwg.Update.FileIO.DwgFileUpdater.ExportDwgToFile(drawing, …)` (Tekla bin,
+   .NET 4.8, public static). The bridge calls this engine **directly**, drawing by drawing; layer rules are read from the
+   `*.dwgsetting` file (`settings`, default `standard`).
+4. The engine opens each drawing in the background and closes it without saving. That is why it does not work while a
+   drawing is open in Tekla (`DRAWING_OPEN`); it checks again before each drawing and stops if it sees an open drawing.
+   The tool never closes a drawing itself.
+5. **Empty DWG problem (v1.0.0):** the engine gets the lines from Tekla via gRPC (presentation model; this arrives intact),
+   then converts each part into a block with `DwgDatabaseUpdater.CheckObject`. While the `RunningInConsole` flag is false,
+   this step uses the WPF `Application.Current.Dispatcher`; in a process outside Tekla this is null, so **every part**
+   fails with a silently swallowed `NullReferenceException`. Fix: `DwgDatabaseUpdater.RunningInConsole = true` (a public
+   field Tekla provides for console use) **and** at least one `IncludeInExport=true` layer rule (without a rule the engine
+   skips everything). In the lab, the content of an assembly drawing went from 0 → ~13,000 entities (10,000 lines, 665
+   texts, hatches, block references).
+6. **Assert box:** in its `catch` blocks the engine calls `Trace.Assert(false, message)`; in a process outside Tekla this
+   opens a modal box on screen and locks the job. On startup the bridge replaces all trace listeners with its own
+   listener (`TeklaTrace`): no box opens, the message is written to the log and reported as a warning in the result.
+7. **Presentation server port:** the engine gets the lines from Tekla's gRPC "drawing presentation" server; it reads the
+   port from the value
+   `HKCU\Software\Trimble\Tekla Structures\<version>\Drawings\PresentationPlugin\<SESSIONNAME|Default>\GrpcServerPort`.
+   Tekla does not always write this value (no value while the server is running → empty DWG). The bridge first tries the
+   connection; if that fails it sends a `Ping` only to the ports the running Tekla process is listening on, writes the
+   one that answers for this job, and restores the old value when the job finishes (if Tekla changed it in the
+   meantime, it is left alone).
+8. **Empty output check:** because the engine swallows per-object errors, "file written" does not mean the content was
+   written. The bridge reads each DWG back with Tekla's Teigha host and counts the entities outside viewports. If the
+   count is not greater than the layer template's own count, the drawing is marked `failed` and the file is not moved to
+   the target folder.
 
-## Teknolojiler
+## Technologies
 
-- C# — .NET 10 (sunucu), .NET Framework 4.8 x64 (köprü), netstandard2.0 (çekirdek)
+- C# — .NET 10 (server), .NET Framework 4.8 x64 (bridge), netstandard2.0 (core)
 - MCP C# SDK (`ModelContextProtocol` 2.4), System.Text.Json
-- Tekla Open API 2026 (kurulu Tekla'dan), Tekla DrawingExport + ODA Teigha (DWG)
+- Tekla Open API 2026 (from the installed Tekla), Tekla DrawingExport + ODA Teigha (DWG)
 - xUnit, coverlet
 
-## Kurulum
+## Installation
 
-Gereken: Windows, Tekla Structures 2026 (`C:\TeklaStructures\2026.0`), .NET 10 SDK, .NET Framework 4.8 Developer Pack.
+Required: Windows, Tekla Structures 2026 (`C:\TeklaStructures\2026.0`), .NET 10 SDK, .NET Framework 4.8 Developer Pack.
 
 ```powershell
-cd <depo klasörü>
+cd <repo folder>
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
 ```
 
-`dist\TeklaMcp.Server.exe` ve `dist\bridge\TeklaMcp.Bridge.exe` oluşur. Claude Code açıkken sunucu dosyaları kilitli
-olabilir; yayından önce Claude Code oturumlarını kapatın.
+This produces `dist\TeklaMcp.Server.exe` and `dist\bridge\TeklaMcp.Bridge.exe`. While Claude Code is open the server
+files may be locked; close Claude Code sessions before publishing.
 
-**Güncelleme (Claude Code açıkken):** Claude Code her açılışta sunucuyu kayıtlı yoldan yeniden başlattığı için kapatıp
-açmak kilidi çözmez. Yeni sürümü sürümlü bir klasöre yayınlayıp kaydı oraya çevirin; bir sonraki oturum yeni sürümü
-kullanır, eski klasör serbest kalır:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Output "<depo klasörü>\releases\1.0.1"
-& "<depo klasörü>\releases\1.0.1\TeklaMcp.Server.exe" --selftest
-& "<depo klasörü>\releases\1.0.1\TeklaMcp.Server.exe" --register-claude
-```
-
-Claude Code'a kaydetme (kullanıcı kapsamı, ad `tekla`):
+**Updating (while Claude Code is open):** Claude Code restarts the server from the registered path on every launch, so
+closing and reopening does not release the lock. Publish the new version to a versioned folder and point the
+registration there; the next session uses the new version and the old folder is released:
 
 ```powershell
-& "<depo klasörü>\dist\TeklaMcp.Server.exe" --register-claude
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Output "<repo folder>\releases\1.0.1"
+& "<repo folder>\releases\1.0.1\TeklaMcp.Server.exe" --selftest
+& "<repo folder>\releases\1.0.1\TeklaMcp.Server.exe" --register-claude
 ```
 
-Bu, `%USERPROFILE%\.claude.json` içindeki `mcpServers.tekla` girdisini ekler (öncesinde `.claude.json.bak-tekla-mcp`
-yedeği alınır). `claude` CLI varsa eşdeğeri: `claude mcp add --scope user tekla -- "<dist>\TeklaMcp.Server.exe"`.
-Kaldırmak için `--unregister-claude`. Yeni bir Claude Code oturumunda araçlar `mcp__tekla__*` adıyla gelir.
-
-Tanılama (MCP istemcisi olmadan; köprüyü başlatır, ping + salt okunur durum):
+Registering with Claude Code (user scope, name `tekla`):
 
 ```powershell
-& "<depo klasörü>\dist\TeklaMcp.Server.exe" --selftest
+& "<repo folder>\dist\TeklaMcp.Server.exe" --register-claude
 ```
 
-Bir Claude Code agent'ı bu araçları kullanacaksa `tools:` satırına `mcp__tekla__tekla_status, mcp__tekla__list_drawings,
+This adds the `mcpServers.tekla` entry in `%USERPROFILE%\.claude.json` (a `.claude.json.bak-tekla-mcp` backup is taken
+first). If the `claude` CLI is available, the equivalent is: `claude mcp add --scope user tekla -- "<dist>\TeklaMcp.Server.exe"`.
+To remove it, use `--unregister-claude`. In a new Claude Code session the tools appear as `mcp__tekla__*`.
+
+Diagnostics (without an MCP client; starts the bridge, ping + read-only status):
+
+```powershell
+& "<repo folder>\dist\TeklaMcp.Server.exe" --selftest
+```
+
+If a Claude Code agent is going to use these tools, add `mcp__tekla__tekla_status, mcp__tekla__list_drawings,
 mcp__tekla__print_drawings_pdf, mcp__tekla__export_drawings_dwg, mcp__tekla__list_views, mcp__tekla__get_view_properties,
-mcp__tekla__query_parts, mcp__tekla__run_macro` eklenir.
+mcp__tekla__query_parts, mcp__tekla__run_macro` to its `tools:` line.
 
-## Kullanım örnekleri
+## Usage examples
 
-Paket düzeninde DWG (önce kuru çalıştırma, sonra 20'şer):
+DWG in package layout (dry run first, then in batches of 20):
 
 ```
 export_drawings_dwg  output_dir="C:\...\DWG"  all_drawings=true  group_by_kind=true  name_template="{mark}"  dry_run=true
 export_drawings_dwg  output_dir="C:\...\DWG"  all_drawings=true  group_by_kind=true  name_template="{mark}"  limit=20  offset=0
-… offset=next_offset ile next_offset boş olana kadar; yarıda kalırsa skip_existing=true ile devam
+… with offset=next_offset until next_offset is empty; if interrupted, resume with skip_existing=true
 ```
 
-Aks aralığında ne çelik var:
+What steel is in a grid range:
 
 ```
 query_parts  grid="G/2-6"  line_depth_mm=1500  include_geometry=false
 ```
 
-Makro onayı: `run_macro` onaysız makroda `MACRO_NOT_APPROVED` döner; ayrıntıda `add_line` vardır. Kullanıcı bu satırı
-`%LOCALAPPDATA%\TeklaMcp\macro-allowlist.txt` dosyasına (ya da `TEKLA_MCP_MACRO_ALLOWLIST`) kendisi ekler. Makro
-değişirse özeti değişir ve yeniden onay gerekir.
+Macro approval: for an unapproved macro, `run_macro` returns `MACRO_NOT_APPROVED`; the details include an `add_line`. The
+user adds this line themselves to the `%LOCALAPPDATA%\TeklaMcp\macro-allowlist.txt` file (or `TEKLA_MCP_MACRO_ALLOWLIST`).
+If the macro changes, its hash changes and it needs approval again.
 
-## Ortam değişkenleri
+## Environment variables
 
-| Değişken | Anlamı |
+| Variable | Meaning |
 |---|---|
-| `TEKLA_MCP_BRIDGE` | Köprü exe yolu (varsayılan `dist\bridge\TeklaMcp.Bridge.exe`) |
-| `TEKLA_BIN` | Tekla bin klasörü (varsayılan: çalışan Tekla'nın klasörü, yoksa `C:\TeklaStructures\2026.0\bin`) |
-| `TEKLA_MCP_OUTPUT_ROOTS` | `;` ile ayrılmış izinli çıktı kökleri. Tanımlıysa `output_dir` bunlardan birinin içinde olmalı; UNC yalnız burada listelenirse |
-| `TEKLA_MCP_MACRO_ALLOWLIST` | Makro onay listesi dosyası |
-| `TEKLA_MCP_PLOT_NAME_CODEPAGE` | Plot dosya adındaki kodlama onarımı (varsayılan 1250, `0` kapatır). Tekla Lehçe adları bozuk getirir: `Zespó³` → `Zespół`. Yalnız `³ ¹ ¥ £ ¿ ¯ œ Ÿ Œ` gibi işaret karakterleri varsa uygulanır (`Español` değişmez) |
-| `TEKLA_MCP_LOG_DIR` | Günlük klasörü, `off` kapatır |
+| `TEKLA_MCP_BRIDGE` | Bridge exe path (default `dist\bridge\TeklaMcp.Bridge.exe`) |
+| `TEKLA_BIN` | Tekla bin folder (default: the running Tekla's folder, otherwise `C:\TeklaStructures\2026.0\bin`) |
+| `TEKLA_MCP_OUTPUT_ROOTS` | `;`-separated allowed output roots. If set, `output_dir` must be inside one of them; UNC only if listed here |
+| `TEKLA_MCP_MACRO_ALLOWLIST` | Macro approval list file |
+| `TEKLA_MCP_PLOT_NAME_CODEPAGE` | Encoding repair for plot file names (default 1250, `0` disables). Tekla returns Polish names garbled: `Zespó³` → `Zespół`. Applied only if marker characters such as `³ ¹ ¥ £ ¿ ¯ œ Ÿ Œ` are present (`Español` is unchanged) |
+| `TEKLA_MCP_LOG_DIR` | Log folder, `off` disables |
 
-## Hata kodları
+## Error codes
 
-`TEKLA_NOT_RUNNING`, `TEKLA_NOT_CONNECTED`, `TEKLA_BUSY` (Tekla yanıt vermiyor/diyalog açık), `BUSY` (başka işlem sürüyor),
+`TEKLA_NOT_RUNNING`, `TEKLA_NOT_CONNECTED`, `TEKLA_BUSY` (Tekla not responding/dialog open), `BUSY` (another operation in progress),
 `DRAWING_OPEN`, `INVALID_ARGUMENT`, `NOT_FOUND`, `OUTPUT_CONFLICT`, `MACRO_NOT_APPROVED`, `TIMEOUT`, `CANCELLED`,
-`BRIDGE_FAILED`, `TEKLA_API_FAILED`, `PROTOCOL_ERROR`, `INTERNAL`. Hata sonucu: `{"error":{"code","message","details","hint"}}`.
+`BRIDGE_FAILED`, `TEKLA_API_FAILED`, `PROTOCOL_ERROR`, `INTERNAL`. Error result: `{"error":{"code","message","details","hint"}}`.
 
-## Testler
+## Tests
 
 ```powershell
 dotnet test TeklaMcp.slnx -c Release
 ```
 
-283 test: çekirdek mantık (filtre, joker, yol güvenliği, adlandırma, planlama, aks çözümleme, kodlama onarımı, DWG ayarları,
-makro onayı/tarayıcı, protokol + iptal), sunucu (köprü istemcisi: zaman aşımı, iptal, BUSY, yeniden başlatma; gerçek
-named pipe üzerinden sahte köprü süreci; resmi MCP istemcisiyle uçtan uca araç çağrıları). Satır kapsamı: Core %88,9,
-Server %79,3. Tekla API'sine dokunan köprü servisleri birim testle değil gerçek Tekla'da denendi.
+283 tests: core logic (filter, wildcard, path safety, naming, planning, grid resolution, encoding repair, DWG settings,
+macro approval/scanner, protocol + cancellation), server (bridge client: timeout, cancellation, BUSY, restart; a fake
+bridge process over a real named pipe; end-to-end tool calls with the official MCP client). Line coverage: Core 88.9%,
+Server 79.3%. The bridge services that touch the Tekla API were tested in real Tekla, not with unit tests.
 
-Gerçek Tekla duman testi (Tekla açık, model açıkken; yalnız okuma):
+Real Tekla smoke test (Tekla open, with a model open; read-only):
 
 ```bash
 tests/TeklaMcp.SmokeTest/bin/Release/net10.0/TeklaMcp.SmokeTest.exe "<dist>/TeklaMcp.Server.exe" 'query_parts={"grid":"1-2/A-B","limit":3}'
 ```
 
-Gerçek bir çelik detay modelinde (Tekla 2026 SP6, ~1000 çizim) denenenler: `tekla_status`; `list_drawings` (GA, assembly,
-single; plot adı onarımı); `list_views`; `query_parts` (aks aralığında 137 parça); `run_macro` onaysız makroyu reddetti;
-eşzamanlı çağrı `BUSY` aldı; ~1000 çizimlik DWG kuru çalıştırması paket klasörlerine planlandı; GA ve bir assembly çizimi
-DWG dosyası olarak yazıldı (`AC1024`) — ancak içerik boş çıktı (yukarıdaki *Durum*).
+Tried on a real steel detailing model (Tekla 2026 SP6, ~1000 drawings): `tekla_status`; `list_drawings` (GA, assembly,
+single; plot name repair); `list_views`; `query_parts` (137 parts in a grid range); `run_macro` rejected an unapproved macro;
+a concurrent call got `BUSY`; a DWG dry run of ~1000 drawings was planned into package folders; a GA and an assembly drawing
+were written as DWG files (`AC1024`) — but the content came out empty (see *Status* above).
 
-## Bağımsız denetim
+## Independent review
 
-Kod iki turda bağımsız denetlendi: Codex CLI (salt okunur) ×2 ve Claude `ecc:csharp-reviewer`, `ecc:security-reviewer`,
-`ecc:code-reviewer`. Bulunan başlıca sorunlar ve çözümleri: kara liste tabanlı makro taraması → SHA-256 onay listesi;
-toplu işte zaman aşımının köprüyü öldürmesi → hareketsizlik zaman aşımı + işbirlikçi iptal; junction/symlink ile klasör
-dışına yazma → fiziksel yol kontrolü (oluşturmadan önce ve taşımadan önce); DWG hatasında kullanıcının çizimini
-kapatabilme → araç çizim kapatmaz, durur; bayat önbellek → çıktı işleri her çağrıda tazeler; kuyruktaki isteğin iptalinin
-kaybolması; yarım gönderimde bağlantının yeniden kullanılması; `stopped` sonrası yanlış `next_offset`; joker karakterde
-regex geri izleme; DTD'li XML; plot adı kodlaması. Kalan kabul edilmiş riskler: aynı kullanıcı haklarıyla çalışan kötü
-niyetli bir yerel sürecin iş sırasında klasörleri değiştirmesi (TOCTOU) tam olarak engellenemez; `run_macro` onaylı bir
-makronun ne yaptığını denetleyemez (onay kullanıcının sorumluluğundadır).
+The code was independently reviewed in two rounds: Codex CLI (read-only) ×2 and Claude `ecc:csharp-reviewer`, `ecc:security-reviewer`,
+`ecc:code-reviewer`. Main issues found and their fixes: blacklist-based macro scanning → SHA-256 approval list;
+timeouts killing the bridge during batch jobs → inactivity timeout + cooperative cancellation; writing outside the folder via
+junction/symlink → physical path check (before creating and before moving); being able to close the user's drawing on a DWG
+error → the tool does not close drawings, it stops; stale cache → output jobs refresh on every call; lost cancellation of a
+queued request; reusing the connection after a partial send; wrong `next_offset` after `stopped`; regex backtracking on
+wildcards; XML with DTD; plot name encoding. Remaining accepted risks: a malicious local process running with the same
+user's rights changing folders during a job (TOCTOU) cannot be fully prevented; `run_macro` cannot check what an approved
+macro does (approval is the user's responsibility).
 
-## Bilinen sınırlamalar
+## Known limitations
 
-- **Numaralandırma güncel değilse** Tekla assembly/single çizimleri açmayı reddeder; DWG bu çizimlerde "failed" olur.
-  Numaralandırma modeli değiştirir; karar kullanıcınındır, araç yapmaz.
-- Tüm çizim listesini okumak ~20-30 sn sürer (Tekla API'si çizim başına bir uzak çağrı). Liste 2 dk önbelleklenir;
-  çıktı araçları her çağrıda tazeler.
-- Tekla'nın plot dosya adları ortam şablonundan gelir (ör. `Zespół B1-`); paket adlandırması için `name_template` kullanın.
-- `query_parts` bölge başına en çok 20 000 parça; aks gridi döndürülmüşse arama kutusu genişler (uyarı verilir).
-- Aynı anda iki Tekla açıksa araçlar çalışmaz (Open API hangisine bağlanacağını seçemez).
-- Bir Tekla oturumunda DWG motoru "Creating marks..." aşamasında takıldı; Tekla kaydedilmeden kapatılıp açılınca düzeldi.
+- **If numbering is not up to date**, Tekla refuses to open assembly/single drawings; DWG export of these drawings is "failed".
+  Numbering modifies the model; the decision is the user's, the tool does not do it.
+- Reading the full drawing list takes ~20-30 s (the Tekla API makes one remote call per drawing). The list is cached for
+  2 min; the output tools refresh it on every call.
+- Tekla's plot file names come from the environment template (e.g. `Zespół B1-`); use `name_template` for package naming.
+- `query_parts` returns at most 20,000 parts per region; if the grid is rotated, the search box grows (a warning is given).
+- If two Tekla instances are open at the same time, the tools do not work (the Open API cannot choose which one to connect to).
+- In one Tekla session the DWG engine got stuck at the "Creating marks..." stage; closing Tekla without saving and reopening it fixed it.
 
-## Sorun giderme
+## Troubleshooting
 
-- `--selftest` çalıştırın; köprü başlamıyorsa günlüğe bakın: `%LOCALAPPDATA%\TeklaMcp\logs\tekla-mcp-YYYYMMDD.log`.
-- Köprüyü elle denemek: `dist\bridge\TeklaMcp.Bridge.exe --stdio` ve stdin'e `{"id":1,"method":"status"}` yazın
-  (yalnız deneme için; DWG motoru stdout'a yazdığından gerçek kullanımda pipe kullanılır).
-- `.ps1` dosyalarını Türkçe yol içerebileceği için UTF-8 **BOM** ile kaydedin.
+- Run `--selftest`; if the bridge does not start, check the log: `%LOCALAPPDATA%\TeklaMcp\logs\tekla-mcp-YYYYMMDD.log`.
+- To try the bridge by hand: `dist\bridge\TeklaMcp.Bridge.exe --stdio` and write `{"id":1,"method":"status"}` to stdin
+  (for testing only; in real use a pipe is used because the DWG engine writes to stdout).
+- Save `.ps1` files as UTF-8 **with BOM**, because they may contain Turkish paths.
 
-## Proje yapısı
+## Project structure
 
 ```
-src/TeklaMcp.Core           protokol, DTO, filtre, çıktı/yol güvenliği, aks, makro onayı
-src/TeklaMcp.Bridge         Tekla API servisleri (Services/), DWG motoru sarmalayıcısı, Win32 yardımcıları
-src/TeklaMcp.Server         MCP araçları (Tools/), köprü istemcisi (Bridge/), --register-claude, --selftest
-tests/TeklaMcp.Tests        birim + entegrasyon testleri
-tests/TeklaMcp.FakeBridge   testlerde köprü yerine geçen süreç
-tests/TeklaMcp.SmokeTest    gerçek Tekla'ya karşı duman testi
-scripts/publish.ps1         dist\ yayını
-YAPILACAKLAR.md             kalınan yer ve sıradaki işler
+src/TeklaMcp.Core           protocol, DTOs, filters, output/path safety, grid, macro approval
+src/TeklaMcp.Bridge         Tekla API services (Services/), DWG engine wrapper, Win32 helpers
+src/TeklaMcp.Server         MCP tools (Tools/), bridge client (Bridge/), --register-claude, --selftest
+tests/TeklaMcp.Tests        unit + integration tests
+tests/TeklaMcp.FakeBridge   process that stands in for the bridge in tests
+tests/TeklaMcp.SmokeTest    smoke test against real Tekla
+scripts/publish.ps1         publish to dist\
+YAPILACAKLAR.md             where we left off and next steps
 ```
 
-## Veri
+## Data
 
-Depo **gerçek proje verisi içermez**: testler yapay çizim kayıtları, sahte köprü süreci ve geçici klasörler kullanır.
-Tekla dll'leri depoda yoktur (kurulu Tekla'dan yüklenir); `dist/`, `test-output/`, DWG/PDF çıktıları ve günlükler
-`.gitignore` ile dışarıda tutulur.
+The repository **contains no real project data**: the tests use synthetic drawing records, a fake bridge process and
+temporary folders. Tekla dlls are not in the repository (they are loaded from the installed Tekla); `dist/`, `test-output/`,
+DWG/PDF outputs and logs are kept out with `.gitignore`.
