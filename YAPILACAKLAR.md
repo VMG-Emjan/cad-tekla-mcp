@@ -61,7 +61,7 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
 
 - [model]'ta (B.x, GA) arayüz karşılaştırması yapılmadı. Ama aynı ayarla LOD350'de arayüz çıktısı da antetsiz ve aynı
   pafta konumunda çıktığı için antet eksikliği / pafta kayması büyük olasılıkla Tekla'nın bu ayardaki kendi davranışı.
-- **Sürüm 1.0.1 yayınlandı (04.12 13:26):** `releases.0.1` (sunucu + köprü), `--selftest` geçti, Claude Code kaydı bu
+- **Sürüm 1.0.1 yayınlandı (04.12 13:26):** `releases\1.0.1` (sunucu + köprü), `--selftest` geçti, Claude Code kaydı bu
   klasöre çevrildi (`--register-claude`, `.claude.json` yedeği alınarak). Sonraki Claude Code oturumu 1.0.1'i kullanır.
   Neden: Claude Code her açılışta sunucuyu `dist`'ten yeniden başlattığı için `dist` hep kilitliydi. Eski `dist` artık
   kullanılmıyor (silmek kullanıcının kararı).
@@ -96,7 +96,7 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
    (varlık sayıları, sınırlar, katmanlar, bütün yazılar) 4/4 aynı; dosya boyutu 3/4 byte byte aynı (17'de 32 byte fark,
    içerik aynı). Paketteki 2 DWG Tekla çizim çıktısı değil, modele altlık referansları (saha / temel yerleşimi, vinç) —
    karşılaştırmaya uygun değildi.
-3. ~~Sunucuyu yayınla~~ — **yapıldı:** 1.0.1 `releases.0.1`'de, kayıt çevrildi. Yeni Claude Code oturumunda
+3. ~~Sunucuyu yayınla~~ — **yapıldı:** 1.0.1 `releases\1.0.1`'de, kayıt çevrildi. Yeni Claude Code oturumunda
    `tekla_status` ile 1.0.1'in çalıştığını doğrula.
 4. `print_drawings_pdf` çıktısını da görsel denetle (benzer sessiz hata olmadığını doğrulamak için).
 5. Tam paket DWG çıkışı: hedef klasör ve ad şablonu kullanıcıdan alınır. Önce `dry_run`, sonra 20'şer, `next_offset` ile
