@@ -1,5 +1,7 @@
 # Tekla MCP
 
+> 🇹🇷 **Türkçe sürüm:** Bu projenin Türkçe belgeli hâli [Releases → Türkçe sürüm](https://github.com/VMG-Emjan/cad-tekla-mcp/releases/tag/turkce) altında. *(A Turkish-language edition is available under Releases.)*
+
 An **MCP server** for Tekla Structures 2026. Claude Code (or another MCP client) reads the drawing list from the open
 Tekla session, prints PDFs, exports to DWG, queries model views and the parts in a grid line (aks) range, and runs
 macros the user has approved. No screen clicking (computer use) is needed.
