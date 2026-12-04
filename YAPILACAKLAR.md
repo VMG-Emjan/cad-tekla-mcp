@@ -79,9 +79,11 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
    ```
 
    Beklenen: `written` içinde dosya. Köprü günlüğünde (`%LOCALAPPDATA%\TeklaMcp\logs`) "N drawn entities" satırı olmalı.
-2. **Sıradaki:** Tekla arayüzünden ("Export drawings") aynı B.1 ve GA'yı al; MCP çıktısıyla antet (B.1'de görünmüyor),
-   katman, ölçek, pafta boyutu (GA 23 780 × 841) ve model/kağıt uzayı açısından karşılaştır. (accoreconsole içerik dökümü
-   04.12'de yapıldı.)
+2. ~~Tekla arayüzüyle karşılaştırma~~ — **yapıldı (04.12, kör test):** Trimble "Engineering LOD350 Sample Project"
+   (Tekla Warehouse, TS 2025 modeli) 4 GA çizimi; MCP ve "Export drawings" (`standard`) çıktılarının AutoCAD dökümleri
+   (varlık sayıları, sınırlar, katmanlar, bütün yazılar) 4/4 aynı; dosya boyutu 3/4 byte byte aynı (17'de 32 byte fark,
+   içerik aynı). Paketteki 2 DWG Tekla çizim çıktısı değil, modele altlık referansları (saha / temel yerleşimi, vinç) —
+   karşılaştırmaya uygun değildi.
 3. Claude Code oturumlarını kapatıp `scripts\publish.ps1` ile `dist`'i yenile; yeni oturumda `mcp__tekla__export_drawings_dwg`
    ile tekrar dene.
 4. `print_drawings_pdf` çıktısını da görsel denetle (benzer sessiz hata olmadığını doğrulamak için).
