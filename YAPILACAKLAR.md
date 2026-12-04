@@ -1,88 +1,93 @@
-# Kalınan yer ve sıradaki işler
+# Where we left off and next steps
 
-Son güncelleme: 04.12.2026 (öğleden sonra)
+Last updated: 04.12.2026 (afternoon)
 
-## Kalınan yer
+## Where we left off
 
-**Sorun:** `export_drawings_dwg` v1.0.0'da DWG dosyası yazıyor ama içi boş. AutoCAD komut satırı (accoreconsole) dökümünde
-yalnız 2 VIEWPORT ve içi boş blok tanımları vardı (GA'da 36 550, assembly'de 1 448 blok, hepsi yalnız `ENDBLK`); çizgi,
-yazı ve sınırlar yoktu.
+**Problem:** In v1.0.0, `export_drawings_dwg` writes a DWG file but it is empty. The AutoCAD command-line (accoreconsole)
+dump showed only 2 VIEWPORTs and empty block definitions (36,550 blocks in the GA, 1,448 in the assembly, all only `ENDBLK`);
+there were no lines, text or extents.
 
-**Neden (Tekla dll'lerinin IL'i incelenerek ve ilk-şans istisna izlemesiyle bulundu):**
+**Cause (found by inspecting the IL of the Tekla dlls and with first-chance exception tracing):**
 
-1. Motor (`DwgFileUpdater.ExportDwgToFile` → `DwgDatabaseUpdater.RefreshDwgDatabaseFromTSDatabase`) çizim çizgilerini
-   Tekla'dan gRPC ile alıyor (`DrawingPresentationModelInterface.Connection`, port kayıt defterinden). Bu kısım sağlam:
-   bir assembly çiziminde 12 görünüş, 712 parça geldi.
-2. Her parça `DwgDatabaseUpdater.CheckObject` ile bloğa çevriliyor. `RunningInConsole == false` iken bu metot
-   `Application.Current.Dispatcher.Invoke(...)` çağırıyor; köprüde WPF `Application` olmadığı için null →
-   `NullReferenceException`. Çağıran döngü istisnayı **sessizce yutuyor** (`catch { }`), blok boş kalıyor.
-   Ölçüm: bir assembly çiziminde 1 459 kez.
-3. `RunningInConsole = true` tek başına yetmiyor: parça ayarı katman kurallarından geliyor
-   (`Updater.GetSettings`), kural yoksa ya da `IncludeInExport=false` ise parça atlanıyor. Tekla'nın `standard.dwgsetting`
-   dosyasında tek bir "her şeyi dahil et" kuralı var.
+1. The engine (`DwgFileUpdater.ExportDwgToFile` → `DwgDatabaseUpdater.RefreshDwgDatabaseFromTSDatabase`) gets the drawing
+   lines from Tekla via gRPC (`DrawingPresentationModelInterface.Connection`, port from the registry). This part is sound:
+   for one assembly drawing, 12 views and 712 parts came through.
+2. Each part is converted into a block with `DwgDatabaseUpdater.CheckObject`. While `RunningInConsole == false`, this method
+   calls `Application.Current.Dispatcher.Invoke(...)`; since there is no WPF `Application` in the bridge, it is null →
+   `NullReferenceException`. The calling loop **silently swallows** the exception (`catch { }`) and the block stays empty.
+   Measured: 1,459 times in one assembly drawing.
+3. `RunningInConsole = true` alone is not enough: the part setting comes from the layer rules
+   (`Updater.GetSettings`); if there is no rule, or `IncludeInExport=false`, the part is skipped. Tekla's `standard.dwgsetting`
+   file has a single "include everything" rule.
 
-**Lab doğrulaması (ayrı bir deneme exe'siyle, gerçek Tekla'da):** `RunningInConsole = true` + `standard.dwgsetting`
-kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 varlık yerine 747 KB / ~13 000 varlık
-(10 002 LINE, 665 TEXT, 67 HATCH, 82 CIRCLE, 44 ARC, 664 WIPEOUT, model uzayında 1 459 INSERT; sınırlar 0,0 – 1189,841).
+**Lab verification (with a separate test exe, in real Tekla):** `RunningInConsole = true` + the `standard.dwgsetting`
+rule + `SnapshotToModelSpace = true` → the same assembly drawing became 747 KB / ~13,000 entities instead of 204 KB / 0 entities
+(10,002 LINE, 665 TEXT, 67 HATCH, 82 CIRCLE, 44 ARC, 664 WIPEOUT, 1,459 INSERT in model space; extents 0,0 – 1189,841).
 
-**Depoda yapılanlar:**
+**Done in the repository:**
 
-- Çekirdek (1. tur):
-  - `DwgExportSettings.ExportAllLayerRulesXml`: Tekla standard kuralının aynısı; ayar dosyasında kural yoksa bu kullanılır
-    (`UsesBuiltInLayerRules = true`). `Defaults()` artık `SnapshotToModelSpace = true` (Tekla standard ile aynı).
-  - Testler: ayar testleri güncellendi/eklendi; kararsız iki test düzeltildi (köprü bağlantısı 1 sn sınırına takılıyordu;
-    ortam değişkeni değiştiren test sınıfları artık paralel koşmuyor). 283/283, art arda 4 koşuda geçti.
-- Köprü (2. tur, aynı gün):
-  - `DwgEngine` statik yapıcısında `DwgDatabaseUpdater.RunningInConsole = true`.
-  - Ayar dosyasındaki kurallar boş ya da okunamazsa yerleşik "her şeyi dahil et" kuralı kullanılır ve uyarı verilir.
-  - Yeni `Services/DwgContent.cs`: yazılan DWG, Tekla'nın Teigha host'u ile geri okunup viewport dışındaki varlıklar sayılır.
-  - `DwgExportService`: sayı katman şablonunun kendi sayısından büyük değilse çizim `failed` olur ve dosya hedefe taşınmaz
-    (geçici klasörde kalır). Yeni yazılan dosya okunamazsa da `failed` olur. Denetim hiç çalışamazsa (Tekla iç yapısı
-    değişmişse) dosyalar kaydedilir ve sonuçta kaç dosyanın denetlenmediği yazılır.
-  - Bağımsız inceleme (`ecc:csharp-reviewer`): kritik bulgu yok. Kilit riski, şablon nedeniyle gizlenen boşluk ve okunamayan
-    dosya bulguları düzeltildi.
-  - 283/283 test geçiyor.
+- Core (round 1):
+  - `DwgExportSettings.ExportAllLayerRulesXml`: identical to the Tekla standard rule; used if the settings file has no rule
+    (`UsesBuiltInLayerRules = true`). `Defaults()` now has `SnapshotToModelSpace = true` (same as Tekla standard).
+  - Tests: settings tests updated/added; two flaky tests fixed (the bridge connection was hitting the 1 s limit;
+    test classes that change environment variables no longer run in parallel). 283/283, passed in 4 consecutive runs.
+- Bridge (round 2, same day):
+  - `DwgDatabaseUpdater.RunningInConsole = true` in the `DwgEngine` static constructor.
+  - If the rules in the settings file are empty or cannot be read, the built-in "include everything" rule is used and a warning is given.
+  - New `Services/DwgContent.cs`: the written DWG is read back with Tekla's Teigha host and the entities outside viewports are counted.
+  - `DwgExportService`: if the count is not greater than the layer template's own count, the drawing becomes `failed` and the file
+    is not moved to the target (it stays in the temporary folder). A newly written file that cannot be read also becomes `failed`.
+    If the check cannot run at all (if Tekla's internals have changed), the files are saved and the result states how many files
+    were not checked.
+  - Independent review (`ecc:csharp-reviewer`): no critical findings. The findings on lock risk, emptiness hidden by the template
+    and unreadable files were fixed.
+  - 283/283 tests pass.
 
-- Köprü (3. tur, aynı gece) — **takılma nedeni:** Tekla motoru `catch` içinde `Trace.Assert(false, ileti)` çağırıyor;
-  köprüde varsayılan dinleyici bunu ekranda modal "Assertion Failed" kutusu olarak açıp köprüyü kilitliyordu (Tekla
-  "Creating marks..." de bekliyordu). Yeni `TeklaTrace`: köprü başında tüm dinleyicileri kaldırır, iletileri günlüğe yazar,
-  kutu açmaz; bir çizimde motor hata bildirirse sonuçta uyarı (ya da hata iletisine ek) olur. .NET 4.8'de
-  `Trace.Assert(false, …)` ile denendi: kutu açılmadı, ileti günlüğe ve sonuca geldi. 283/283 test.
+- Bridge (round 3, same night) — **cause of the hang:** the Tekla engine calls `Trace.Assert(false, message)` inside `catch`;
+  in the bridge the default listener showed this as a modal "Assertion Failed" box on screen and locked the bridge (Tekla
+  was also waiting at "Creating marks..."). New `TeklaTrace`: removes all listeners at bridge startup, writes messages to the
+  log and opens no box; if the engine reports an error for a drawing, it becomes a warning in the result (or is appended to the
+  error message). Tested with `Trace.Assert(false, …)` on .NET 4.8: no box opened, the message reached the log and the result.
+  283/283 tests.
 
-- Köprü (4. tur, 04.12 sabah) — **gRPC portu:** motor çizgileri Tekla'nın sunum sunucusundan alıyor; portu kayıt
-  defterinden okuyor ve Tekla bu değeri her oturumda yazmıyor. Yeni `PresentationPort`: bağlantı olmazsa yalnız çalışan
-  Tekla'nın dinlediği portlarda Ping atar, cevap vereni iş için yazar, iş bitince eski değeri geri koyar (kullanıcı onayı:
-  "Evet, yazsın"). Ayrıca denetlenemeyen DWG artık başarılı sayılmıyor (Codex önerisi).
-- **Gerçek Tekla doğrulaması (04.12):** B.1 → 747 KB, 12 975 varlık (AutoCAD dökümü: 9 994 LINE, 665 TEXT, 67 HATCH,
-  1 459 INSERT, A0 sınır), görsel olarak tam assembly çizimi. GA → 22 MB, 464 267 varlık, ~3 dk; pafta 23 780 × 841.
-  İki işte de port bulundu (65505) ve iş sonunda geri alındı.
+- Bridge (round 4, 04.12 morning) — **gRPC port:** the engine gets the lines from Tekla's presentation server; it reads the
+  port from the registry, and Tekla does not write this value in every session. New `PresentationPort`: if the connection
+  fails, it pings only the ports the running Tekla is listening on, writes the one that answers for the job, and restores the
+  old value when the job finishes (user approval: "Evet, yazsın" — "Yes, let it write"). Also, a DWG that could not be
+  checked no longer counts as successful (Codex suggestion).
+- **Real Tekla verification (04.12):** B.1 → 747 KB, 12,975 entities (AutoCAD dump: 9,994 LINE, 665 TEXT, 67 HATCH,
+  1,459 INSERT, A0 extents), visually a complete assembly drawing. GA → 22 MB, 464,267 entities, ~3 min; sheet 23,780 × 841.
+  In both jobs the port was found (65505) and restored at the end of the job.
 
-**Henüz yapılmayanlar:**
+**Not done yet:**
 
-- 7940'ta (B.1, GA) arayüz karşılaştırması yapılmadı. Ama aynı ayarla LOD350'de arayüz çıktısı da antetsiz ve aynı
-  pafta konumunda çıktığı için antet eksikliği / pafta kayması büyük olasılıkla Tekla'nın bu ayardaki kendi davranışı.
-- **Sürüm 1.0.1 yayınlandı (04.12 13:26):** `releases\1.0.1` (sunucu + köprü), `--selftest` geçti, Claude Code kaydı bu
-  klasöre çevrildi (`--register-claude`, `.claude.json` yedeği alınarak). Sonraki Claude Code oturumu 1.0.1'i kullanır.
-  Neden: Claude Code her açılışta sunucuyu `dist`'ten yeniden başlattığı için `dist` hep kilitliydi. Eski `dist` artık
-  kullanılmıyor (silmek kullanıcının kararı).
-- **Pilot (04.12, kayıtlı MCP araçlarıyla, 7940):** 10 assembly + 10 single → 16 yazıldı, 4 başarısız (B.6, P.1, P.3,
-  P.6 — Tekla "önce güncellenmeli" diyerek açmadı; numaralandırma güncel değil, araç güncellemez). Varlık: assembly
-  4 749–12 976, single 96–213; 16'sı da görsel olarak tam çizim. Açık çizim / geçici klasör artığı kalmadı, port her işte
-  bulunup geri alındı. B.2 ve B.5'te pafta dışında küçük bir nesne var (sınırlar paftadan taşıyor) — Tekla çiziminin
-  kendisinden mi, doğrulanmadı.
-- **7940 kaydedildi (04.12 13:27, kullanıcı onayı: "7940' ı kaydet sürüm uyarısı almayalım daha"):** model artık 2026
-  sürümünde. Öncesinde tam yedek: proje klasöründe `YEDEK_7940_2025-surum_20261204` (5 293 dosya, birebir).
-  Tekla ayrıca `.db1.bak` bıraktı. Sonraki açılışta sürüm uyarısının gelmediği doğrulanmalı.
-- Tam paket (1020 çizim) yapılmadı: hedef klasör ve ad şablonu kullanıcıdan; numaralandırma güncel olmadığı için bir
-  kısım assembly / single başarısız olacak (pilotta 20'de 4).
+- No UI comparison was done on 7940 (B.1, GA). But since with the same setting the UI output on LOD350 also came out without
+  a title block and at the same sheet position, the missing title block / sheet offset is most likely Tekla's own behaviour
+  with this setting.
+- **Version 1.0.1 published (04.12 13:26):** `releases\1.0.1` (server + bridge), `--selftest` passed, the Claude Code
+  registration was pointed to this folder (`--register-claude`, with a backup of `.claude.json`). The next Claude Code session
+  uses 1.0.1. Reason: `dist` was always locked because Claude Code restarts the server from `dist` on every launch. The old
+  `dist` is no longer used (deleting it is the user's decision).
+- **Pilot (04.12, with the registered MCP tools, 7940):** 10 assembly + 10 single → 16 written, 4 failed (B.6, P.1, P.3,
+  P.6 — Tekla refused to open them, saying they "must be updated first"; numbering not up to date, the tool does not update).
+  Entities: assembly 4,749–12,976, single 96–213; all 16 visually complete drawings. No open drawing / temporary folder
+  leftovers remained, the port was found and restored in every job. B.2 and B.5 have a small object outside the sheet
+  (extents exceed the sheet) — whether it comes from the Tekla drawing itself has not been verified.
+- **7940 saved (04.12 13:27, user approval: "7940' ı kaydet sürüm uyarısı almayalım daha" — "save 7940 so we stop getting
+  the version warning"):** the model is now in the 2026 version. A full backup was taken beforehand: `YEDEK_7940_2025-surum_20261204`
+  in the project folder (5,293 files, identical). Tekla also left a `.db1.bak`. It should be verified that the version warning
+  no longer appears on the next open.
+- The full package (1,020 drawings) has not been done: the target folder and name template come from the user; since numbering
+  is not up to date, some assembly / single drawings will fail (4 of 20 in the pilot).
 
-## Sıradaki işler
+## Next steps
 
-1. ~~Derlenmiş sunucu + köprüyle GA ve bir assembly çizimini aktar~~ — **yapıldı (04.12)**, ikisi de dolu. Yeniden denemek
-   için (Tekla + model açık, açık çizim yok; Bash'ten — PowerShell 5.1 JSON tırnaklarını düşürür, yollar düz bölüyle):
+1. ~~Export a GA and an assembly drawing with the compiled server + bridge~~ — **done (04.12)**, both populated. To try again
+   (Tekla + model open, no open drawing; from Bash — PowerShell 5.1 drops JSON quotes, paths with forward slashes):
 
    ```bash
-   R="<depo klasörü, düz bölüyle>"
+   R="<repo folder, with forward slashes>"
    export TEKLA_MCP_BRIDGE="$R/src/TeklaMcp.Bridge/bin/Release/net48/TeklaMcp.Bridge.exe"
    OUT="$R/test-output/DWG-fix"
    "$R/tests/TeklaMcp.SmokeTest/bin/Release/net10.0/TeklaMcp.SmokeTest.exe" \
@@ -90,17 +95,17 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
      "export_drawings_dwg={\"output_dir\":\"$OUT\",\"kinds\":[\"ga\"],\"group_by_kind\":true,\"name_template\":\"{mark}\",\"limit\":1}"
    ```
 
-   Beklenen: `written` içinde dosya. Köprü günlüğünde (`%LOCALAPPDATA%\TeklaMcp\logs`) "N drawn entities" satırı olmalı.
-2. ~~Tekla arayüzüyle karşılaştırma~~ — **yapıldı (04.12, kör test):** Trimble "Engineering LOD350 Sample Project"
-   (Tekla Warehouse, TS 2025 modeli) 4 GA çizimi; MCP ve "Export drawings" (`standard`) çıktılarının AutoCAD dökümleri
-   (varlık sayıları, sınırlar, katmanlar, bütün yazılar) 4/4 aynı; dosya boyutu 3/4 byte byte aynı (17'de 32 byte fark,
-   içerik aynı). Paketteki 2 DWG Tekla çizim çıktısı değil, modele altlık referansları (saha / temel yerleşimi, vinç) —
-   karşılaştırmaya uygun değildi.
-3. ~~Sunucuyu yayınla~~ — **yapıldı:** 1.0.1 `releases\1.0.1`'de, kayıt çevrildi. Yeni Claude Code oturumunda
-   `tekla_status` ile 1.0.1'in çalıştığını doğrula.
-4. `print_drawings_pdf` çıktısını da görsel denetle (benzer sessiz hata olmadığını doğrulamak için).
-5. Tam paket DWG çıkışı: hedef klasör ve ad şablonu kullanıcıdan alınır. Önce `dry_run`, sonra 20'şer, `next_offset` ile
-   (pilot 04.12'de geçti: `test-output\RA-pilot`). Başarısızların listesi (numaralandırma) kullanıcıya ayrıca verilir.
-6. ~~Sürümü 1.0.1 yap~~ — yapıldı.
-7. İsteğe bağlı: DWG işi süresince `AppDomain.FirstChanceException` ile `DrawingExport.*` kaynaklı istisnaları sayıp
-   sonuçta uyarı olarak bildir (motorun yuttuğu başka hataları görünür kılmak için).
+   Expected: a file in `written`. The bridge log (`%LOCALAPPDATA%\TeklaMcp\logs`) should contain an "N drawn entities" line.
+2. ~~Comparison with the Tekla UI~~ — **done (04.12, blind test):** Trimble "Engineering LOD350 Sample Project"
+   (Tekla Warehouse, TS 2025 model), 4 GA drawings; the AutoCAD dumps of the MCP and "Export drawings" (`standard`) outputs
+   (entity counts, extents, layers, all text) were identical 4/4; file size identical byte for byte 3/4 (a 32-byte difference
+   in 17, same content). The 2 DWGs in the package are not Tekla drawing outputs but reference underlays for the model (site /
+   foundation layout, crane) — they were not suitable for comparison.
+3. ~~Publish the server~~ — **done:** 1.0.1 is in `releases\1.0.1`, registration switched. In a new Claude Code session, verify
+   with `tekla_status` that 1.0.1 is running.
+4. Also visually check the `print_drawings_pdf` output (to confirm there is no similar silent failure).
+5. Full package DWG export: the target folder and name template are taken from the user. First `dry_run`, then in batches of 20,
+   with `next_offset` (the pilot passed on 04.12: `test-output\RA-pilot`). The list of failures (numbering) is given to the user separately.
+6. ~~Bump the version to 1.0.1~~ — done.
+7. Optional: during a DWG job, count exceptions originating from `DrawingExport.*` with `AppDomain.FirstChanceException` and
+   report them as a warning in the result (to make other errors swallowed by the engine visible).
