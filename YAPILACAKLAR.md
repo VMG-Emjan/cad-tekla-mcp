@@ -59,8 +59,8 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
 
 **Henüz yapılmayanlar:**
 
-- Tekla arayüzünden ("Export drawings") alınmış aynı çizimlerle karşılaştırma yapılmadı. B.1 çıktısında antet
-  (başlık kutusu) görünmüyor; GA paftası çok geniş — ikisi de bu karşılaştırmayla netleşmeli.
+- 7940'ta (B.1, GA) arayüz karşılaştırması yapılmadı. Ama aynı ayarla LOD350'de arayüz çıktısı da antetsiz ve aynı
+  pafta konumunda çıktığı için antet eksikliği / pafta kayması büyük olasılıkla Tekla'nın bu ayardaki kendi davranışı.
 - `dist` yeniden yayınlanmadı: açık Claude Code oturumlarının sunucuları `dist`'teki exe'leri kullanıyor.
 - Toplu iş (20'lik pilot, sonra 1020 çizim) denenmedi.
 
