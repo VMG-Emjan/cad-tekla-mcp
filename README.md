@@ -126,6 +126,16 @@ powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
 `dist\TeklaMcp.Server.exe` ve `dist\bridge\TeklaMcp.Bridge.exe` oluşur. Claude Code açıkken sunucu dosyaları kilitli
 olabilir; yayından önce Claude Code oturumlarını kapatın.
 
+**Güncelleme (Claude Code açıkken):** Claude Code her açılışta sunucuyu kayıtlı yoldan yeniden başlattığı için kapatıp
+açmak kilidi çözmez. Yeni sürümü sürümlü bir klasöre yayınlayıp kaydı oraya çevirin; bir sonraki oturum yeni sürümü
+kullanır, eski klasör serbest kalır:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Output "<depo klasörü>\releases\1.0.1"
+& "<depo klasörü>\releases\1.0.1\TeklaMcp.Server.exe" --selftest
+& "<depo klasörü>\releases\1.0.1\TeklaMcp.Server.exe" --register-claude
+```
+
 Claude Code'a kaydetme (kullanıcı kapsamı, ad `tekla`):
 
 ```powershell

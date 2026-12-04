@@ -61,16 +61,18 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
 
 - 7940'ta (B.1, GA) arayüz karşılaştırması yapılmadı. Ama aynı ayarla LOD350'de arayüz çıktısı da antetsiz ve aynı
   pafta konumunda çıktığı için antet eksikliği / pafta kayması büyük olasılıkla Tekla'nın bu ayardaki kendi davranışı.
-- `dist` yalnız **köprü** olarak yenilendi (04.12 13:15, `dist\bridge`; eski köprünün yedeği alındı). Sunucu
-  (`dist\TeklaMcp.Server.exe`) hâlâ 03.12 sürümü: açık Claude Code oturumlarının sunucuları onu kullandığı için kilitli.
-  Protokol değişmediğinden eski sunucu + yeni köprü çalışıyor (pilot bu düzenle yapıldı).
+- **Sürüm 1.0.1 yayınlandı (04.12 13:26):** `releases.0.1` (sunucu + köprü), `--selftest` geçti, Claude Code kaydı bu
+  klasöre çevrildi (`--register-claude`, `.claude.json` yedeği alınarak). Sonraki Claude Code oturumu 1.0.1'i kullanır.
+  Neden: Claude Code her açılışta sunucuyu `dist`'ten yeniden başlattığı için `dist` hep kilitliydi. Eski `dist` artık
+  kullanılmıyor (silmek kullanıcının kararı).
 - **Pilot (04.12, kayıtlı MCP araçlarıyla, 7940):** 10 assembly + 10 single → 16 yazıldı, 4 başarısız (B.6, P.1, P.3,
   P.6 — Tekla "önce güncellenmeli" diyerek açmadı; numaralandırma güncel değil, araç güncellemez). Varlık: assembly
   4 749–12 976, single 96–213; 16'sı da görsel olarak tam çizim. Açık çizim / geçici klasör artığı kalmadı, port her işte
   bulunup geri alındı. B.2 ve B.5'te pafta dışında küçük bir nesne var (sınırlar paftadan taşıyor) — Tekla çiziminin
   kendisinden mi, doğrulanmadı.
-- 7940 açılışta hâlâ "Model Created with Previous Release" diyor: 04.12 10:12'deki (kullanıcının) kayıt tamamlanmamış,
-  model 2026'ya yükselmemiş (`.db1` 19.11.2026, yanında `.db1.tmp`).
+- **7940 kaydedildi (04.12 13:27, kullanıcı onayı: "7940' ı kaydet sürüm uyarısı almayalım daha"):** model artık 2026
+  sürümünde. Öncesinde tam yedek: `Tecla Proje°5-T-ANT-ESM-001\YEDEK_7940_2025-surum_20261204` (5 293 dosya, birebir).
+  Tekla ayrıca `.db1.bak` bıraktı. Sonraki açılışta sürüm uyarısının gelmediği doğrulanmalı.
 - Tam paket (1020 çizim) yapılmadı: hedef klasör ve ad şablonu kullanıcıdan; numaralandırma güncel olmadığı için bir
   kısım assembly / single başarısız olacak (pilotta 20'de 4).
 
@@ -94,11 +96,11 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
    (varlık sayıları, sınırlar, katmanlar, bütün yazılar) 4/4 aynı; dosya boyutu 3/4 byte byte aynı (17'de 32 byte fark,
    içerik aynı). Paketteki 2 DWG Tekla çizim çıktısı değil, modele altlık referansları (saha / temel yerleşimi, vinç) —
    karşılaştırmaya uygun değildi.
-3. Sunucuyu da yayınla: bütün Claude Code oturumları kapalıyken `scripts\publish.ps1` (köprü 04.12'de ayrıca yayınlandı;
-   kayıtlı araçla pilot geçti).
+3. ~~Sunucuyu yayınla~~ — **yapıldı:** 1.0.1 `releases.0.1`'de, kayıt çevrildi. Yeni Claude Code oturumunda
+   `tekla_status` ile 1.0.1'in çalıştığını doğrula.
 4. `print_drawings_pdf` çıktısını da görsel denetle (benzer sessiz hata olmadığını doğrulamak için).
 5. Tam paket DWG çıkışı: hedef klasör ve ad şablonu kullanıcıdan alınır. Önce `dry_run`, sonra 20'şer, `next_offset` ile
    (pilot 04.12'de geçti: `test-output\RA-pilot`). Başarısızların listesi (numaralandırma) kullanıcıya ayrıca verilir.
-6. Doğrulanınca: README "Durum" bölümünü güncelle, sürümü 1.0.1 yap.
+6. ~~Sürümü 1.0.1 yap~~ — yapıldı.
 7. İsteğe bağlı: DWG işi süresince `AppDomain.FirstChanceException` ile `DrawingExport.*` kaynaklı istisnaları sayıp
    sonuçta uyarı olarak bildir (motorun yuttuğu başka hataları görünür kılmak için).
