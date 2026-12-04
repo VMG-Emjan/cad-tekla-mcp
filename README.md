@@ -8,9 +8,10 @@ Tasarım gereği **salt okunur**: hiçbir araç modeli kaydetmez, model nesneler
 verilen klasöre yazılır.
 
 > **Durum:** v1.0.0'da `export_drawings_dwg` **boş DWG** üretiyordu (katmanlar ve viewport'lar var, çizim içeriği yok).
-> Nedeni bulundu ve düzeltme köprüye uygulandı. Artık her dosya kaydedilmeden önce içerik açısından denetleniyor; boş
-> çıkan dosya hedefe yazılmıyor ve hata olarak bildiriliyor. Düzeltme lab'de doğrulandı, köprüyle gerçek Tekla denemesi
-> henüz yapılmadı: [YAPILACAKLAR.md](YAPILACAKLAR.md). Diğer araçlar gerçek Tekla'da denendi ve çalışıyor.
+> Nedenleri bulundu ve düzeltildi (aşağıda *DWG dışa aktarma: araştırma* 5–8). Artık her dosya kaydedilmeden önce içerik
+> açısından denetleniyor; boş çıkan dosya hedefe yazılmıyor. **Gerçek Tekla'da doğrulandı:** bir assembly çizimi
+> (~13 000 varlık) ve GA (~464 000 varlık) dolu DWG olarak alındı. Tekla arayüzü çıktısıyla karşılaştırma ve toplu iş
+> henüz yapılmadı: [YAPILACAKLAR.md](YAPILACAKLAR.md).
 
 ## Ne yapar
 
@@ -95,7 +96,12 @@ kapanınca köprü de kapanır. Aynı anda tek işlem çalışır; ikinci çağr
 6. **Assert kutusu:** motor `catch` bloklarında `Trace.Assert(false, ileti)` çağırır; Tekla dışındaki bir süreçte bu ekranda
    modal bir kutu açıp işi kilitler. Köprü başlarken tüm trace dinleyicilerini kendi dinleyicisiyle (`TeklaTrace`) değiştirir:
    kutu açılmaz, ileti günlüğe yazılır ve sonuçta uyarı olarak bildirilir.
-7. **Boş çıktı denetimi:** motor nesne başına hataları yuttuğu için "dosya yazıldı" içeriğin yazıldığı anlamına gelmez.
+7. **Sunum sunucusu portu:** motor çizgileri Tekla'daki gRPC "drawing presentation" sunucusundan alır; portu
+   `HKCU\Software\Trimble\Tekla Structures\<sürüm>\Drawings\PresentationPlugin\<SESSIONNAME|Default>\GrpcServerPort`
+   değerinden okur. Tekla bu değeri her zaman yazmıyor (sunucu çalışırken değer yok → boş DWG). Köprü önce bağlantıyı
+   dener; olmazsa yalnız çalışan Tekla sürecinin dinlediği portlarda `Ping` atar, cevap vereni bu iş için yazar ve iş
+   bitince eski değeri geri koyar (bu arada Tekla değiştirdiyse dokunmaz).
+8. **Boş çıktı denetimi:** motor nesne başına hataları yuttuğu için "dosya yazıldı" içeriğin yazıldığı anlamına gelmez.
    Köprü her DWG'yi Tekla'nın Teigha host'u ile geri okur ve viewport dışındaki varlıkları sayar. Sayı katman
    şablonunun kendi sayısından fazla değilse çizim `failed` olur ve dosya hedef klasöre taşınmaz.
 

@@ -56,14 +56,17 @@ namespace TeklaMcp.Bridge.Services
                     "each drawing in the background and must not touch a drawing you are editing.");
             }
 
+            Action? undoPort = null;
             try
             {
                 job.CreateFolders();
+                EnsurePresentationServer(job.Result.Warnings, out undoPort);
                 ExportBatch(session, job, settings, versionKey, modelPath, progress, cancellation);
                 AddNumberingHint(job.Result);
             }
             finally
             {
+                undoPort?.Invoke();
                 job.Finish();
             }
 
@@ -155,6 +158,33 @@ namespace TeklaMcp.Bridge.Services
             progress.Report(job.Batch.Count, job.Batch.Count, "done");
         }
 
+        /// <summary>The engine reads drawing lines from Tekla's presentation server; see <see cref="PresentationPort"/>.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void EnsurePresentationServer(List<string> warnings, out Action? undo)
+        {
+            undo = null;
+            int? pid = PresentationPort.TeklaProcessId();
+            if (pid == null)
+            {
+                return; // the server side already refuses to run with zero or several Tekla processes
+            }
+
+            try
+            {
+                string? warning = PresentationPort.Ensure(pid.Value, out undo);
+                if (warning != null)
+                {
+                    warnings.Add(warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Presentation server check failed: " + ex.GetType().Name + ": " + LogText(ex.Message));
+                warnings.Add("Could not check Tekla's drawing presentation server (" + ex.GetType().Name + "); " +
+                             "if the DWG files come out empty, restart Tekla.");
+            }
+        }
+
         /// <summary>The active drawing; if it cannot be read, assume one is open (fail closed: stop, touch nothing).</summary>
         private static Drawing? ActiveDrawing(TeklaSession session, out bool unknown)
         {
@@ -176,7 +206,8 @@ namespace TeklaMcp.Bridge.Services
         /// <summary>
         /// Refuses DWGs without drawing content: the engine swallows per-object errors, so a written file can still be empty.
         /// A file counts as drawn when it has more non-viewport entities than the layer template it started from.
-        /// If the check cannot run at all (Tekla internals changed), files are kept and the result says how many were unchecked.
+        /// If the check cannot run at all (Tekla internals changed), files are not saved either (left in staging) and the
+        /// result says how many were unchecked.
         /// </summary>
         private sealed class ContentCheck
         {
@@ -201,7 +232,7 @@ namespace TeklaMcp.Bridge.Services
                 if (_unavailable != null)
                 {
                     _unchecked++;
-                    return null;
+                    return UncheckedMessage();
                 }
 
                 try
@@ -216,7 +247,7 @@ namespace TeklaMcp.Bridge.Services
                     Log.Info("DWG content check unavailable: " + LogText(ex.Message));
                     _unavailable = ex.Message;
                     _unchecked++;
-                    return null;
+                    return UncheckedMessage();
                 }
                 catch (Exception ex)
                 {
@@ -226,12 +257,17 @@ namespace TeklaMcp.Bridge.Services
                 }
             }
 
+            // A DWG that cannot be checked is not reported as written: an empty export looks exactly like a good one.
+            private string UncheckedMessage() =>
+                "The DWG content check could not run (" + _unavailable + "), so the file was not saved as output; it stays " +
+                "in the tool's staging folder. Open it to judge it yourself.";
+
             public void ReportUnchecked(List<string> warnings)
             {
                 if (_unchecked > 0)
                 {
-                    warnings.Add(_unchecked + " DWG file(s) were saved without the content check, because it could not run (" +
-                                 _unavailable + "). Open one to make sure it is not empty.");
+                    warnings.Add(_unchecked + " DWG file(s) were not saved because the content check could not run (" +
+                                 _unavailable + ").");
                 }
             }
 

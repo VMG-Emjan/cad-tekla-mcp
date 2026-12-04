@@ -49,10 +49,20 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
   kutu açmaz; bir çizimde motor hata bildirirse sonuçta uyarı (ya da hata iletisine ek) olur. .NET 4.8'de
   `Trace.Assert(false, …)` ile denendi: kutu açılmadı, ileti günlüğe ve sonuca geldi. 283/283 test.
 
+- Köprü (4. tur, 04.12 sabah) — **gRPC portu:** motor çizgileri Tekla'nın sunum sunucusundan alıyor; portu kayıt
+  defterinden okuyor ve Tekla bu değeri her oturumda yazmıyor. Yeni `PresentationPort`: bağlantı olmazsa yalnız çalışan
+  Tekla'nın dinlediği portlarda Ping atar, cevap vereni iş için yazar, iş bitince eski değeri geri koyar (kullanıcı onayı:
+  "Evet, yazsın"). Ayrıca denetlenemeyen DWG artık başarılı sayılmıyor (Codex önerisi).
+- **Gerçek Tekla doğrulaması (04.12):** B.x → 747 KB, 12 975 varlık (AutoCAD dökümü: 9 994 LINE, 665 TEXT, 67 HATCH,
+  1 459 INSERT, A0 sınır), görsel olarak tam assembly çizimi. GA → 22 MB, 464 267 varlık, ~3 dk; pafta 23 780 × 841.
+  İki işte de port bulundu (65505) ve iş sonunda geri alındı.
+
 **Henüz yapılmayanlar:**
 
-- Köprü düzeltmesi gerçek Tekla'da denenmedi: deneme sırasında Tekla kapalıydı (model kaydedilmemişti).
+- Tekla arayüzünden ("Export drawings") alınmış aynı çizimlerle karşılaştırma yapılmadı. B.x çıktısında antet
+  (başlık kutusu) görünmüyor; GA paftası çok geniş — ikisi de bu karşılaştırmayla netleşmeli.
 - `dist` yeniden yayınlanmadı: açık Claude Code oturumlarının sunucuları `dist`'teki exe'leri kullanıyor.
+- Toplu iş (20'lik pilot, sonra 1020 çizim) denenmedi.
 
 ## Sıradaki işler
 

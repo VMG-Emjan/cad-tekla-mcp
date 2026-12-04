@@ -59,6 +59,10 @@
       <HintPath>$(TeklaBinDir)\DrawingExport.Common.ObjectMapping.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Tekla.Structures.DrawingPresentationModelInterface">
+      <HintPath>$(TeklaBinDir)\Tekla.Structures.DrawingPresentationModelInterface.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="TD_SwigCoreMgd">
       <HintPath>$(TeklaBinDir)\ExternalDeps\Teigha\TD_SwigCoreMgd.dll</HintPath>
       <Private>false</Private>
