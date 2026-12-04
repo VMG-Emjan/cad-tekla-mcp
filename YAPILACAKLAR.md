@@ -1,6 +1,6 @@
 # Kalınan yer ve sıradaki işler
 
-Son güncelleme: 03.12.2026
+Son güncelleme: 04.12.2026
 
 ## Kalınan yer
 
@@ -66,8 +66,8 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
 
 ## Sıradaki işler
 
-1. Tekla'yı ve modeli aç (kullanıcı açar; araçlar Tekla başlatmaz). Derlenmiş sunucu + köprüyle GA ve bir assembly
-   çizimini aktar (Bash'ten; PowerShell 5.1 JSON tırnaklarını düşürür, yollar düz bölüyle):
+1. ~~Derlenmiş sunucu + köprüyle GA ve bir assembly çizimini aktar~~ — **yapıldı (04.12)**, ikisi de dolu. Yeniden denemek
+   için (Tekla + model açık, açık çizim yok; Bash'ten — PowerShell 5.1 JSON tırnaklarını düşürür, yollar düz bölüyle):
 
    ```bash
    R="<depo klasörü, düz bölüyle>"
@@ -79,8 +79,9 @@ kuralı + `SnapshotToModelSpace = true` → aynı assembly çizimi 204 KB / 0 va
    ```
 
    Beklenen: `written` içinde dosya. Köprü günlüğünde (`%LOCALAPPDATA%\TeklaMcp\logs`) "N drawn entities" satırı olmalı.
-2. İçeriği accoreconsole dökümüyle denetle: çizgi, yazı ve INSERT sayıları ile pafta sınırları. İmkân varsa Tekla
-   arayüzünden ("Export drawings") alınmış aynı çizimle katman, ölçek ve model/kağıt uzayı karşılaştırması yap.
+2. **Sıradaki:** Tekla arayüzünden ("Export drawings") aynı B.x ve GA'yı al; MCP çıktısıyla antet (B.x'de görünmüyor),
+   katman, ölçek, pafta boyutu (GA 23 780 × 841) ve model/kağıt uzayı açısından karşılaştır. (accoreconsole içerik dökümü
+   04.12'de yapıldı.)
 3. Claude Code oturumlarını kapatıp `scripts\publish.ps1` ile `dist`'i yenile; yeni oturumda `mcp__tekla__export_drawings_dwg`
    ile tekrar dene.
 4. `print_drawings_pdf` çıktısını da görsel denetle (benzer sessiz hata olmadığını doğrulamak için).
