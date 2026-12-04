@@ -10,8 +10,10 @@ verilen klasöre yazılır.
 > **Durum:** v1.0.0'da `export_drawings_dwg` **boş DWG** üretiyordu (katmanlar ve viewport'lar var, çizim içeriği yok).
 > Nedenleri bulundu ve düzeltildi (aşağıda *DWG dışa aktarma: araştırma* 5–8). Artık her dosya kaydedilmeden önce içerik
 > açısından denetleniyor; boş çıkan dosya hedefe yazılmıyor. **Gerçek Tekla'da doğrulandı:** bir assembly çizimi
-> (~13 000 varlık) ve GA (~464 000 varlık) dolu DWG olarak alındı. Tekla arayüzü çıktısıyla karşılaştırma ve toplu iş
-> henüz yapılmadı: [YAPILACAKLAR.md](YAPILACAKLAR.md).
+> (~13 000 varlık) ve GA (~464 000 varlık) dolu DWG olarak alındı. **Tekla arayüzüyle kör karşılaştırma:** Trimble'ın
+> "Engineering LOD350 Sample Project" modelindeki 4 GA çizimi hem MCP ile hem Tekla'nın "Export drawings" diyaloğuyla
+> (aynı `standard` ayarı) alındı; AutoCAD dökümleri (varlık sayıları, sınırlar, katmanlar, bütün yazılar) dördünde de
+> birebir aynı, üçünde dosya boyutu da byte byte aynı. Toplu iş henüz denenmedi: [YAPILACAKLAR.md](YAPILACAKLAR.md).
 
 ## Ne yapar
 
