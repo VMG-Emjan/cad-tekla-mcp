@@ -11,11 +11,21 @@
 | Overwrite only with `overwrite=true` | If a target already exists, the call returns the conflict list **without writing anything** (`OUTPUT_CONFLICT`). `skip_existing=true` skips existing ones (to resume). Tekla first writes to an empty temporary folder, then the file is moved to the target; Tekla never sees an existing file. |
 | Macros | `run_macro` only runs a macro whose SHA-256 is on the user's approval list; only the user can add an approval. The verified bytes are written to a private copy, kept locked against writing/deletion until Tekla finishes, and run via an absolute path. The static scanner is informational only. |
 
-Known side effects (Tekla's own behaviour, nothing is written to file):
+Known side effects (none of them writes to the model):
 - Printing a PDF and the DWG engine opening and closing a drawing can mark the drawing as "modified" in Tekla. If Tekla
   asks "save changes?" when closing, answering **No** does not change the model file. On an older-version model, **Yes**
   upgrades the model to 2026 (irreversible).
 - Server logs are written under `%LOCALAPPDATA%\TeklaMcp\logs` (`TEKLA_MCP_LOG_DIR=off` disables them). The executed copy
   of an approved macro is under `%LOCALAPPDATA%\TeklaMcp\macro-run\<sha256>\`.
+- DWG and PDF jobs never touch a drawing someone has open: they refuse to start while a drawing is open (`DRAWING_OPEN`)
+  and stop before the next drawing if one is opened meanwhile. If a job is killed, the drawing Tekla opened in the
+  background can stay open; the bridge records it in `%LOCALAPPDATA%\TeklaMcp\engine-open-drawing.json` so that
+  `tekla_status` can say so. The tool never closes it; you do, without saving.
+- Drawing presentation server port (DWG and PDF): the bridge first switches only its own process's `SESSIONNAME` to reach
+  the port Tekla published (no registry write). Only if that fails does it write the answering port to
+  `HKCU\Software\Trimble\Tekla Structures\<version>\Drawings\PresentationPlugin\<session>\GrpcServerPort` for the job,
+  journalled in `%LOCALAPPDATA%\TeklaMcp\presentation-port.json` and put back when the job ends (or by the next bridge if
+  this one was killed). A value that was missing before is put back as `-1` (Tekla reads it as "not set") rather than
+  deleted.
 
 [← Back to README](../README.md)

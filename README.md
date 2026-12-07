@@ -9,6 +9,7 @@
 Ask Claude Code for drawing lists, DWG and PDF exports, model views or the steel in a grid range.<br />
 Tekla MCP does it through Tekla's own engines, writes only to the folder you choose, and never saves the model.
 
+[![Release v1.0.3](https://img.shields.io/badge/release-v1.0.3-0969da?style=flat-square)](https://github.com/VMG-Emjan/cad-tekla-mcp/releases/tag/v1.0.3)
 [![Tekla Structures 2026](https://img.shields.io/badge/Tekla%20Structures-2026-0063a3?style=flat-square)](https://www.tekla.com/products/tekla-structures)
 [![.NET 10](https://img.shields.io/badge/.NET-10%20%2B%20Framework%204.8-512bd4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![MCP](https://img.shields.io/badge/MCP-C%23%20SDK%202.4-000000?style=flat-square)](https://modelcontextprotocol.io/)
@@ -43,10 +44,10 @@ Every output path is checked to stay inside the folder you give it. [How each ru
 
 | Tool | What it does |
 |---|---|
-| `tekla_status` | Is Tekla running, which model, version, open drawing, busy or not |
+| `tekla_status` | Is Tekla running, which model, version, open drawing (and whether an interrupted export left it open), busy or not |
 | `list_drawings` | Drawing list with kind, mark, titles, sheet size, dates, up-to-date status; filters and paging |
-| `export_drawings_dwg` | 2D DWG export through Tekla's own engine, in package folders, in batches |
-| `print_drawings_pdf` | Prints selected drawings to PDF |
+| `export_drawings_dwg` | 2D DWG export through Tekla's own engine, in package folders, batch by batch or all in one call (`all_batches`); every file is checked for content |
+| `print_drawings_pdf` | PDF through Tekla's own printer, with the same selection, batching and folder options; every PDF is checked for drawn content |
 | `list_views` · `get_view_properties` | Model views, depth, work area and all view properties |
 | `query_parts` | Parts in a box or grid range such as `"G/2-6"`: profile, material, class, length |
 | `run_macro` | Runs only macros you approved by SHA-256 |
@@ -71,7 +72,9 @@ Register the server with Claude Code (a backup of `.claude.json` is taken first)
 ```
 
 Open a model in Tekla, start a new Claude Code session, and the tools appear as `mcp__tekla__*`.
-To remove it, run `--unregister-claude`. Updating while Claude Code is open is covered in the
+To remove it, run `--unregister-claude`. The [latest release](https://github.com/VMG-Emjan/cad-tekla-mcp/releases/latest)
+has a prebuilt server zip, but the bridge is never in it: it compiles against your own Tekla installation, so
+`publish.ps1` is still needed. Updating while Claude Code is open is covered in the
 [installation guide](docs/reference.md#installation).
 
 ## Showcases
@@ -93,8 +96,10 @@ export_drawings_dwg  output_dir="C:\...\DWG"  all_drawings=true  group_by_kind=t
 ```
 
 A dry run plans the folders first, then the agent exports in batches of 20 and resumes with
-`skip_existing=true` if interrupted. Every DWG is read back and counted before it is saved; an empty file
-never reaches your folder.
+`skip_existing=true` if interrupted. With `all_batches=true` the server runs every batch in one call and merges
+the results; long file lists are shortened to counts and sample paths (`result_detail`), failures are always
+listed. Every DWG is read back and counted before it is saved; an empty file never reaches your folder.
+`print_drawings_pdf` takes the same options and checks each PDF for drawn content the same way.
 
 ### Same output as Tekla's own dialog
 
@@ -122,6 +127,20 @@ query_parts  grid="G/1-5"  include_geometry=false
 
 On Trimble's LOD350 sample model this returned 505 parts (74 IPE400, 20 IPE550, 8 HEB400, plates and angles), with no change to the model.
 
+## What's new in 1.0.2 and 1.0.3
+
+- **PDF printing fixed (1.0.3).** Tekla's PDF printer read the drawing presentation server's port from the wrong
+  place and exited without a file; the port lookup now runs before PDF jobs too. A missing file is reported after 30 s
+  with the location of Tekla's printer log.
+- **Port lookup by session (1.0.2).** Tekla publishes that port under its own session name (for example `Console`). The
+  bridge now tries those ports first by switching only its own process's session name, so in the normal case nothing
+  is written to the registry. [Details →](docs/architecture.md#dwg-export-investigation)
+- **Interrupted exports are recognised (1.0.2).** The drawing the engine opens in the background is recorded, so
+  `tekla_status` and `DRAWING_OPEN` say when a leftover drawing came from an interrupted job.
+- **PDF content check, `all_batches` and `result_detail` (1.0.2).** PDFs with nothing drawn are failed like empty DWGs;
+  one call can run every batch; large results are summarised. Exceptions Tekla's DWG engine swallows are counted and
+  reported per drawing.
+
 ## How it works
 
 ```
@@ -137,14 +156,15 @@ Tekla. [Architecture and design notes →](docs/architecture.md)
 
 ## Quality
 
-- **326 tests**: core logic, a fake bridge over a real named pipe, and end-to-end calls with the official MCP client. Line coverage: Core 88.9%, Server 79.3%.
-- **Tried on a real ~1,000-drawing steel detailing model** in Tekla 2026 SP6.
-- **Independently reviewed** in two rounds (Codex CLI and Claude reviewer agents); findings and fixes are in [testing and review](docs/testing.md).
+- **326 tests**: core logic, a fake bridge over a real named pipe, and end-to-end calls with the official MCP client. Line coverage: Core 88.5%, Server 85.3%.
+- **Tried on a real ~1,000-drawing steel detailing model** in Tekla 2026 SP6: DWG export, and PDF printing since 1.0.3.
+- **Independently reviewed** in two rounds (Codex CLI and Claude reviewer agents), plus a review of the 1.0.2 changes; findings and fixes are in [testing and review](docs/testing.md).
 - **No real project data** in the repository; tests use synthetic records.
 
 ## Known limitations
 
-- Drawings whose numbering is not up to date cannot be opened by Tekla, so their export is reported as failed. The tool never runs numbering.
+- Drawings whose numbering is not up to date cannot be opened by Tekla, so their DWG export and PDF printing are reported as failed. The tool never runs numbering.
+- DWG and PDF jobs do not start while a drawing is open in Tekla, and stop if one is opened during the job. If an interrupted export left a drawing open in the background, `tekla_status` says so; close it in Tekla without saving (the tool never closes drawings itself).
 - Reading the full drawing list takes ~20–30 s; it is cached for 2 minutes.
 - Only one Tekla instance may be open at a time.
 
@@ -158,29 +178,22 @@ More in the [reference](docs/reference.md#known-limitations). Next steps are tra
 | [Architecture](docs/architecture.md) | Processes, DWG engine investigation, technologies, project layout |
 | [Reference](docs/reference.md) | Tools and parameters, install and update, environment variables, error codes, troubleshooting |
 | [Testing and review](docs/testing.md) | Test suite, smoke test against real Tekla, independent review |
-| [Code signing policy](#code-signing-policy) | Signing, release builds, privacy |
+| [Code signing policy / İmzalama politikası](CODE_SIGNING_POLICY.md) | What is signed, team roles, release process, privacy policy |
 | [License](LICENSE) | MIT |
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)
-(application pending — current releases are unsigned).
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/) (application pending).
+Only the server zip (`tekla-mcp-server-<version>-win-x64.zip`) that [`release.yml`](.github/workflows/release.yml) builds
+from a `v*` tag is signed; the bridge is built locally against Tekla and is not signed. Full
+[code signing policy](CODE_SIGNING_POLICY.md).
 
-- Committers and reviewers: [VMG-Emjan](https://github.com/VMG-Emjan)
-- Approvers: [VMG-Emjan](https://github.com/VMG-Emjan)
-
-Download: [github.com/VMG-Emjan/cad-tekla-mcp/releases](https://github.com/VMG-Emjan/cad-tekla-mcp/releases).
-This project uses SignPath Foundation for code signing once accepted.
-
-What the release workflow builds: [`.github/workflows/release.yml`](.github/workflows/release.yml) builds and tests
-`TeklaMcp.Server.exe` from source on a GitHub-hosted runner and attaches it to the release as a zip.
-`TeklaMcp.Bridge.exe` is **not** in the release: it compiles against the proprietary Tekla Open API assemblies of a
-local Tekla Structures 2026 installation, which cannot be redistributed or installed on a hosted runner. Build it
-yourself with `scripts\publish.ps1`. No Tekla file is copied into `dist\` by either build.
+İmzalama politikası: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)
 
 ### Privacy policy
 
 This program will not transfer any information to other networked systems unless specifically requested by the user
-or the person installing or operating it. The server and the bridge talk to each other over a local named pipe and to
-Tekla Structures through its Open API on the same computer; `--register-claude` edits only the local Claude Code
-configuration file. Tekla Structures and your MCP client have their own privacy policies.
+or the person installing or operating it. It has no internet code: the server and the bridge talk over a local named
+pipe, the bridge talks to Tekla Structures on the same computer, and `--register-claude` edits only your local
+`.claude.json`. Full list: [CODE_SIGNING_POLICY.md#privacy-policy](CODE_SIGNING_POLICY.md#privacy-policy).

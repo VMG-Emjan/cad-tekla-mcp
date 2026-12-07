@@ -4,9 +4,9 @@
 
 | Tool | What it does | Effect on Tekla |
 |---|---|---|
-| `tekla_status` | Whether Tekla is running, open model, version, open drawing, macro/plot folders, whether it is busy | None (read) |
+| `tekla_status` | Whether Tekla is running, open model, version, open drawing with `open_drawing_origin` (`unknown`, `left_by_interrupted_export`, `export_running`) and `open_drawing_note`, macro/plot folders, whether it is busy | None (read) |
 | `list_drawings` | Drawing list: id, kind (ga/assembly/single/cast_unit/multi), mark, name, titles, sheet size, dates, up-to-date status, plot file name. Filter + paging | None (read) |
-| `print_drawings_pdf` | Prints the selected drawings to PDF (`DrawingHandler.PrintDrawing`) | Tekla may record the drawing's "output date" |
+| `print_drawings_pdf` | Prints the selected drawings to PDF (`DrawingHandler.PrintDrawing`, Tekla's DPMPrinter); each PDF is checked for drawn content | Opens the drawing in the background and closes it **without saving**; Tekla may record the drawing's "output date" |
 | `export_drawings_dwg` | Exports the selected drawings to 2D DWG (Tekla's own DWG engine) | Opens the drawing in the background and closes it **without saving** |
 | `list_views` | Model views: depth (up/down), work area | None (read) |
 | `get_view_properties` | All properties of a view (coordinate systems, filter, visibility) | None (read) |
@@ -16,7 +16,20 @@
 Common parameters of the output tools: `output_dir` (absolute path), drawing selection (`drawing_ids` | `use_tekla_selection` |
 filter | `all_drawings=true` — exactly one), `name_template` (`{plot_file_name}` `{mark}` `{name}` `{title1..3}` `{kind}` `{id}`),
 `group_by_kind` (package folders: `1-General Arrangement Drawings`, `2-Assembly Drawings`, `3-Single Drawings`, …),
-`kind_folders`, `overwrite`, `skip_existing`, `dry_run`, `offset`/`limit` (continue with `next_offset` from the result).
+`kind_folders`, `overwrite`, `skip_existing`, `dry_run`, `offset`/`limit` (continue with `next_offset` from the result),
+`all_batches` (the server runs every batch until `next_offset` is null in one call and merges the results; it stops at the
+first batch that stops or fails, and the merged result says how many `batches` ran), `result_detail` (`auto`, the default:
+full file lists up to 25 files, otherwise `written_count` / `written_by_kind` / `written_sample` and the same for
+`skipped`; `full`; `summary`). Failures are always listed (in a summarised result up to 200, then `failed_more`).
+
+PDF only: `paper_size` (`Auto`, `A0`–`A5`), `color` (`Color`, `BlackAndWhite`, `GreyScale`), `orientation` (`Auto`,
+`Landscape`, `Portrait`); batch size 1–300 (default 50). DWG only: `dwg_version` (2000–2013, empty = from the settings
+file), `settings` (Tekla `*.dwgsetting` name or path, default `standard`); batch size 1–200 (default 20).
+
+The result has `selected`, `processed`, `written`, `skipped`, `failed` (id, mark, error), `not_attempted`, `warnings`,
+`next_offset`, and
+`stopped` / `stop_reason` when a batch ended early (files in `written` are complete). DWG warnings also report exceptions
+that Tekla's DWG engine swallowed for a drawing.
 
 ## Installation
 
@@ -35,10 +48,15 @@ closing and reopening does not release the lock. Publish the new version to a ve
 registration there; the next session uses the new version and the old folder is released:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Output "<repo folder>\releases\1.0.1"
-& "<repo folder>\releases\1.0.1\TeklaMcp.Server.exe" --selftest
-& "<repo folder>\releases\1.0.1\TeklaMcp.Server.exe" --register-claude
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Output "<repo folder>\releases\1.0.3"
+& "<repo folder>\releases\1.0.3\TeklaMcp.Server.exe" --selftest
+& "<repo folder>\releases\1.0.3\TeklaMcp.Server.exe" --register-claude
 ```
+
+**Prebuilt server:** each `v*` tag publishes `tekla-mcp-server-<version>-win-x64.zip` on the
+[Releases](https://github.com/VMG-Emjan/cad-tekla-mcp/releases) page (server only; needs the .NET 10 runtime). The bridge
+is not in it, because it compiles against the Tekla assemblies of your own installation: build it with `publish.ps1` and
+put it in `bridge\` next to the server, or point `TEKLA_MCP_BRIDGE` at it.
 
 Registering with Claude Code (user scope, name `tekla`):
 
@@ -70,6 +88,18 @@ export_drawings_dwg  output_dir="C:\...\DWG"  all_drawings=true  group_by_kind=t
 … with offset=next_offset until next_offset is empty; if interrupted, resume with skip_existing=true
 ```
 
+The same job in one call (the server runs the batches and merges them; long file lists come back as counts and samples):
+
+```
+export_drawings_dwg  output_dir="C:\...\DWG"  drawing_ids=[…]  group_by_kind=true  name_template="{mark}"  all_batches=true
+```
+
+PDF of the assembly drawings in black and white (dry run first):
+
+```
+print_drawings_pdf  output_dir="C:\...\PDF"  kinds=["assembly"]  color="BlackAndWhite"  dry_run=true
+```
+
 What steel is in a grid range:
 
 ```
@@ -88,7 +118,7 @@ If the macro changes, its hash changes and it needs approval again.
 | `TEKLA_BIN` | Tekla bin folder (default: the running Tekla's folder, otherwise `C:\TeklaStructures\2026.0\bin`) |
 | `TEKLA_MCP_OUTPUT_ROOTS` | `;`-separated allowed output roots. If set, `output_dir` must be inside one of them; UNC only if listed here |
 | `TEKLA_MCP_MACRO_ALLOWLIST` | Macro approval list file |
-| `TEKLA_MCP_PLOT_NAME_CODEPAGE` | Encoding repair for plot file names (default 1250, `0` disables). Tekla returns Polish names garbled: `Zespó³` → `Zespół`. Applied only if marker characters such as `³ ¹ ¥ £ ¿ ¯ œ Ÿ Œ` are present (`Español` is unchanged) |
+| `TEKLA_MCP_PLOT_NAME_CODEPAGE` | Encoding repair for plot file names (default 1250, `0` disables). Tekla returns Polish characters garbled (`ó³` → `ół`). Applied only if marker characters such as `³ ¹ ¥ £ ¿ ¯ œ Ÿ Œ` are present (`Español` is unchanged) |
 | `TEKLA_MCP_LOG_DIR` | Log folder, `off` disables |
 
 ## Error codes
@@ -103,7 +133,7 @@ If the macro changes, its hash changes and it needs approval again.
   Numbering modifies the model; the decision is the user's, the tool does not do it.
 - Reading the full drawing list takes ~20-30 s (the Tekla API makes one remote call per drawing). The list is cached for
   2 min; the output tools refresh it on every call.
-- Tekla's plot file names come from the environment template (e.g. `Zespół B1-`); use `name_template` for package naming.
+- Tekla's plot file names come from the environment template (often a localised word plus the mark prefix); use `name_template` for package naming.
 - `query_parts` returns at most 20,000 parts per region; if the grid is rotated, the search box grows (a warning is given).
 - If two Tekla instances are open at the same time, the tools do not work (the Open API cannot choose which one to connect to).
 - DWG export and PDF printing refuse to start while a drawing is open in Tekla (`DRAWING_OPEN`) and stop if one is opened
@@ -116,6 +146,15 @@ If the macro changes, its hash changes and it needs approval again.
 ## Troubleshooting
 
 - Run `--selftest`; if the bridge does not start, check the log: `%LOCALAPPDATA%\TeklaMcp\logs\tekla-mcp-YYYYMMDD.log`.
+- `DRAWING_OPEN` although you opened nothing: an interrupted DWG/PDF job left the drawing open in the background.
+  `tekla_status` then reports `open_drawing_origin: left_by_interrupted_export`. If no one has edited it, close it in Tekla
+  without saving and continue with `skip_existing=true`.
+- A PDF fails with "Tekla's PDF printer finished without writing a file": the printer could not reach Tekla's drawing
+  presentation server (see the result's warnings). Restarting Tekla usually helps; the printer's own log is
+  `%LOCALAPPDATA%\Trimble\Tekla Structures\<version>\Logs\DPMPrinter-<pid>.log`.
+- State files in `%LOCALAPPDATA%\TeklaMcp`: `engine-open-drawing.json` (the drawing a running export opened) and
+  `presentation-port.json` (a registry value to put back; only used by the last-resort port write). The next bridge
+  handles both.
 - To try the bridge by hand: `dist\bridge\TeklaMcp.Bridge.exe --stdio` and write `{"id":1,"method":"status"}` to stdin
   (for testing only; in real use a pipe is used because the DWG engine writes to stdout).
 - Save `.ps1` files as UTF-8 **with BOM**, because they may contain Turkish paths.

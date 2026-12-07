@@ -20,7 +20,7 @@
 
   <rect x="390" y="110" width="220" height="130" rx="12" fill="#243b55" stroke="#f4c430"/>
   <text x="500" y="150" text-anchor="middle" fill="#fff" font-size="18" font-weight="600">Tekla MCP</text>
-  <text x="500" y="178" text-anchor="middle" fill="#a9bcd0" font-size="13">8 read-only tools</text>
+  <text x="500" y="178" text-anchor="middle" fill="#a9bcd0" font-size="13">8 tools · model never saved</text>
   <text x="500" y="196" text-anchor="middle" fill="#a9bcd0" font-size="13">path + macro guards</text>
   <line x1="612" y1="175" x2="728" y2="175" stroke="#8fb3d9" stroke-width="2" marker-end="url(#a)"/>
   <text x="670" y="165" text-anchor="middle" fill="#8fb3d9" font-size="12">Open API</text>

@@ -105,7 +105,7 @@ rule + `SnapshotToModelSpace = true` → the same assembly drawing became 747 KB
    with `tekla_status` that 1.0.1 is running.
 4. Also visually check the `print_drawings_pdf` output (to confirm there is no similar silent failure).
 5. ~~Full package DWG export~~ — **started on 07.12 and stopped at the user's request** (the DWGs were no longer needed).
-   With 1.0.1 into `test-output\RA-pilot` (pilot layout): 1 GA + 126 assembly + 7 single had been written; in the first batch
+   With 1.0.1 into `test-output\<pilot folder>` (pilot layout): 1 GA + 126 assembly + 7 single had been written; in the first batch
    of 100, 8 drawings failed (numbering). The interruption left a drawing open in Tekla in the background → closed without
    saving; the tool's `Default\GrpcServerPort` value could not be restored → reset to -1 by hand; one staging folder remains
    (not deleted). Lesson: when stopping a background job, stop the Python / server process too, not only the shell, then

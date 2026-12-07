@@ -25,9 +25,14 @@ prints progress directly to stdout.
 Timeouts are "inactivity" based: every progress message resets the counter (PDF 5 min; DWG 60 min, with the Tekla engine's
 own progress also forwarded). If exceeded, cancellation is requested from the bridge; the bridge stops between drawings
 and returns the finished ones (`stopped=true`). If no answer comes, the bridge is killed (after 3 min in general, 30 min
-for DWG). Killing the bridge does not stop Tekla: a drawing the DWG engine opened in the background may stay open
-(`tekla_status` → `open_drawing`). The bridge is attached to a Windows job object; when the server closes, the bridge closes
-too. Only one operation runs at a time; a second call gets `BUSY`.
+for DWG). Killing the bridge does not stop Tekla: a drawing the DWG engine or PDF printer opened in the background may stay
+open (`tekla_status` → `open_drawing`, with `open_drawing_origin: left_by_interrupted_export` because the bridge records
+the drawing before each one is opened). The bridge is attached to a Windows job object; when the server closes, the bridge
+closes too. Only one operation runs at a time; a second call gets `BUSY`.
+
+With `all_batches=true` the server (`OutputRunner`) calls the bridge batch after batch until `next_offset` is null and
+merges the results; it stops at the first batch that stops or fails and keeps what earlier batches wrote. `result_detail`
+then shortens long file lists to counts per kind and sample paths.
 
 ## DWG export: investigation
 
@@ -40,7 +45,8 @@ too. Only one operation runs at a time; a second call gets `BUSY`.
    `*.dwgsetting` file (`settings`, default `standard`).
 4. The engine opens each drawing in the background and closes it without saving. That is why it does not work while a
    drawing is open in Tekla (`DRAWING_OPEN`); it checks again before each drawing and stops if it sees an open drawing.
-   The tool never closes a drawing itself.
+   The tool never closes a drawing itself. Exceptions the engine swallows on its worker thread (`DrawingExport.*`) are
+   counted per drawing and reported as warnings (best effort).
 5. **Empty DWG problem (v1.0.0):** the engine gets the lines from Tekla via gRPC (presentation model; this arrives intact),
    then converts each part into a block with `DwgDatabaseUpdater.CheckObject`. While the `RunningInConsole` flag is false,
    this step uses the WPF `Application.Current.Dispatcher`; in a process outside Tekla this is null, so **every part**
@@ -80,13 +86,16 @@ too. Only one operation runs at a time; a second call gets `BUSY`.
 ## Project structure
 
 ```
-src/TeklaMcp.Core           protocol, DTOs, filters, output/path safety, grid, macro approval
-src/TeklaMcp.Bridge         Tekla API services (Services/), DWG engine wrapper, Win32 helpers
-src/TeklaMcp.Server         MCP tools (Tools/), bridge client (Bridge/), --register-claude, --selftest
+src/TeklaMcp.Core           protocol, DTOs, filters, output/path safety, PDF content check, grid, macro approval,
+                            engine state (port plan, journal, open-drawing record, trace collector)
+src/TeklaMcp.Bridge         Tekla API services (Services/), DWG engine wrapper, presentation port, Win32 helpers
+src/TeklaMcp.Server         MCP tools (Tools/, incl. OutputRunner for all_batches), bridge client (Bridge/),
+                            --register-claude, --selftest
 tests/TeklaMcp.Tests        unit + integration tests
 tests/TeklaMcp.FakeBridge   process that stands in for the bridge in tests
 tests/TeklaMcp.SmokeTest    smoke test against real Tekla
 scripts/publish.ps1         publish to dist\
+.github/workflows/release.yml  on v* tags: tests + server zip on Releases (the bridge is not built in CI)
 YAPILACAKLAR.md             where we left off and next steps
 ```
 
