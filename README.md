@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.svg" alt="Tekla MCP logo" width="120">
+
 # Tekla MCP
 
 **Let your AI agent drive Tekla Structures, without touching your model.**
@@ -22,6 +24,10 @@ Tekla MCP does it through Tekla's own engines, writes only to the folder you cho
 <img src="docs/assets/hero.svg" alt="Claude Code sends a request over MCP to Tekla MCP, which calls the Tekla Open API and Tekla's DWG engine in Tekla Structures 2026. Results: DWG/PDF files in your folder, the steel in a grid range, and a model that is never saved." width="1000" />
 
 <sub>One request from the agent, Tekla's own engines underneath, no screen clicking.</sub>
+
+<img src="docs/assets/readme/tekla-model.jpg" alt="Trimble's Engineering LOD350 sample model open in Tekla Structures 2026, the model Tekla MCP was tested against." width="1000" />
+
+<sub>The real model behind the examples: Trimble's Engineering LOD350 sample project in Tekla Structures 2026.</sub>
 
 </div>
 
@@ -71,6 +77,13 @@ To remove it, run `--unregister-claude`. Updating while Claude Code is open is c
 
 ### Export a 1,000-drawing package to DWG
 
+<img src="docs/assets/readme/dwg.svg" alt="The real export of the four GA drawings of the LOD350 sample model into a package folder; the agent reports 4 written, 0 failed." width="800" />
+
+<img src="docs/assets/readme/dwg-folder.jpg" alt="File Explorer showing the four exported DWG files in the 1-General Arrangement Drawings folder." width="800" />
+
+<sub>Real run on Trimble's LOD350 sample model: 4 GA drawings written, 0 failed.</sub>
+
+
 > *"Export every drawing to DWG in package folders, named by mark."*
 
 ```
@@ -84,20 +97,29 @@ never reaches your folder.
 
 ### Same output as Tekla's own dialog
 
+<img src="docs/assets/readme/ayni.svg" alt="Four GA drawings compared between Tekla MCP and Tekla's Export drawings dialog: identical entity counts, three byte-equal." width="800" />
+
+<img src="docs/assets/readme/dwg-autocad.jpg" alt="The exported 103 GROUND FLOOR PLAN DWG opened in AutoCAD 2022, showing the full floor plan with grids, walls and marks." width="800" />
+
+<sub>An exported GA (103 Ground Floor Plan) opened in AutoCAD: full content, not an empty sheet.</sub>
+
+
 Four GA drawings from Trimble's *Engineering LOD350 Sample Project* were exported both with Tekla MCP and
 with Tekla's **Export drawings** dialog. Entity counts, extents, layers and all text were identical in all
 four; three were identical byte for byte. An assembly drawing (~13,000 entities) and a GA (~464,000 entities)
 were also verified. [How the empty-DWG problem was found and fixed →](docs/architecture.md#dwg-export-investigation)
 
-### What steel is on grid G between 2 and 6?
+### What steel is on grid G between 1 and 5?
 
-> *"List the parts on grid G/2-6 within 1.5 m of the line."*
+<img src="docs/assets/readme/aks.svg" alt="query_parts on grid G/1-5 returns 505 parts: 74 IPE400, 20 IPE550, 8 HEB400; the agent summarises them." width="800" />
+
+> *"What is on grid line G between 1 and 5?"*
 
 ```
-query_parts  grid="G/2-6"  line_depth_mm=1500  include_geometry=false
+query_parts  grid="G/1-5"  include_geometry=false
 ```
 
-On a real steel detailing model this returned 137 parts with profile, material and length, with no change to the model.
+On Trimble's LOD350 sample model this returned 505 parts (74 IPE400, 20 IPE550, 8 HEB400, plates and angles), with no change to the model.
 
 ## How it works
 
