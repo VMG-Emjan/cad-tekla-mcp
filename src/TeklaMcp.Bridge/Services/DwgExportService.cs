@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using Tekla.Structures.Drawing;
 using Tekla.Structures.Model.Operations;
 using TeklaMcp.Core.Contracts;
 using TeklaMcp.Core.Drawings;
+using TeklaMcp.Core.Engine;
 using TeklaMcp.Core.Output;
 using TeklaMcp.Core.Protocol;
 
@@ -49,11 +51,16 @@ namespace TeklaMcp.Bridge.Services
             }
 
             Drawing? open = session.Drawings.GetActiveDrawing();
-            if (open != null)
+            string? openNote = open == null ? null : EngineDrawingTracker.Note(open);
+            if (open == null)
+            {
+                EngineDrawingTracker.OriginOf(null); // drops a stale record of an interrupted export
+            }
+            else
             {
                 throw new BridgeException(ErrorCodes.DrawingOpen,
                     "A drawing is open in Tekla (" + Wildcard.StripBrackets(open.Mark) + "). Close it first: the DWG export opens and closes " +
-                    "each drawing in the background and must not touch a drawing you are editing.");
+                    "each drawing in the background and must not touch a drawing you are editing." + (openNote == null ? "" : " " + openNote));
             }
 
             Action? undoPort = null;
@@ -110,8 +117,10 @@ namespace TeklaMcp.Bridge.Services
                 Drawing? open = ActiveDrawing(session, out bool unknown);
                 if (open != null || unknown)
                 {
+                    string? note = open == null ? null : EngineDrawingTracker.Note(open);
                     job.Stop(i, open != null
-                        ? "A drawing is open in Tekla (" + Wildcard.StripBrackets(open.Mark) + "); stopped without touching it. Close it in Tekla and continue with next_offset."
+                        ? "A drawing is open in Tekla (" + Wildcard.StripBrackets(open.Mark) + "); stopped without touching it. Close it in Tekla and continue with next_offset." +
+                          (note == null ? "" : " " + note)
                         : "Could not check whether a drawing is open in Tekla; stopped to be safe.");
                     break;
                 }
@@ -122,9 +131,10 @@ namespace TeklaMcp.Bridge.Services
                 string staged = job.StagingPathFor(i);
                 string? error = null;
                 TeklaTrace.TakeFailures(); // only this drawing's engine failures below
+                var swallowed = new EngineErrorTally();
                 try
                 {
-                    engine.Export(drawing, staged);
+                    ExportOne(engine, drawing, file.Drawing, staged, swallowed);
                 }
                 catch (Exception ex)
                 {
@@ -137,17 +147,16 @@ namespace TeklaMcp.Bridge.Services
                     error = contentCheck.EmptyError(staged, file.Drawing.Mark);
                 }
 
-                List<string> engineFailures = TeklaTrace.TakeFailures();
-                if (engineFailures.Count > 0)
+                string? engineReport = EngineReport(TeklaTrace.TakeFailures(), swallowed);
+                if (engineReport != null)
                 {
-                    string reported = "Tekla's DWG engine reported " + engineFailures.Count + " internal error(s), first: " + engineFailures[0];
                     if (error != null)
                     {
-                        error += " " + reported;
+                        error += " " + engineReport;
                     }
                     else
                     {
-                        job.Result.Warnings.Add("DWG " + currentMark + ": " + reported + " The file has content; check it.");
+                        job.Result.Warnings.Add("DWG " + currentMark + ": " + engineReport + " The file has content; check that nothing is missing.");
                     }
                 }
 
@@ -156,6 +165,64 @@ namespace TeklaMcp.Bridge.Services
 
             contentCheck.ReportUnchecked(job.Result.Warnings);
             progress.Report(job.Batch.Count, job.Batch.Count, "done");
+        }
+
+        /// <summary>
+        /// One drawing through the engine, with the engine's background drawing recorded (for status after an interruption) and
+        /// the exceptions it throws and swallows on this thread counted.
+        /// </summary>
+        private static void ExportOne(DwgEngine engine, Drawing drawing, DrawingRecord record, string staged, EngineErrorTally swallowed)
+        {
+            int worker = Thread.CurrentThread.ManagedThreadId;
+            EventHandler<FirstChanceExceptionEventArgs> count = (_, e) =>
+            {
+                if (Thread.CurrentThread.ManagedThreadId != worker)
+                {
+                    return;
+                }
+
+                try
+                {
+                    swallowed.Add(e.Exception.GetType().FullName ?? e.Exception.GetType().Name, e.Exception.TargetSite?.DeclaringType?.Namespace,
+                        e.Exception.Message);
+                }
+                catch (Exception)
+                {
+                    // never let diagnostics disturb the export
+                }
+            };
+
+            EngineDrawingTracker.Opening(record.Id, record.Mark);
+            AppDomain.CurrentDomain.FirstChanceException += count;
+            try
+            {
+                engine.Export(drawing, staged);
+                // Only a completed export is known to have closed its drawing; after a failure the record stays, and the next
+                // status / export removes it once no drawing is open (EngineDrawingTracker.OriginOf(null)).
+                EngineDrawingTracker.Closed();
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.FirstChanceException -= count;
+            }
+        }
+
+        /// <summary>Assertion failures and swallowed exceptions of one drawing as one sentence, or null when there were none.</summary>
+        private static string? EngineReport(List<string> assertions, EngineErrorTally swallowed)
+        {
+            var parts = new List<string>();
+            if (assertions.Count > 0)
+            {
+                parts.Add(assertions.Count + " reported internal error(s), first: " + assertions[0]);
+            }
+
+            string? exceptions = swallowed.Summary();
+            if (exceptions != null)
+            {
+                parts.Add(swallowed.Count + " swallowed exception(s) (" + exceptions + ")");
+            }
+
+            return parts.Count == 0 ? null : "Tekla's DWG engine: " + string.Join("; ", parts) + ".";
         }
 
         /// <summary>The engine reads drawing lines from Tekla's presentation server; see <see cref="PresentationPort"/>.</summary>
@@ -171,11 +238,7 @@ namespace TeklaMcp.Bridge.Services
 
             try
             {
-                string? warning = PresentationPort.Ensure(pid.Value, out undo);
-                if (warning != null)
-                {
-                    warnings.Add(warning);
-                }
+                warnings.AddRange(PresentationPort.Ensure(pid.Value, out undo));
             }
             catch (Exception ex)
             {

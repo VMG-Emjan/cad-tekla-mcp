@@ -44,6 +44,12 @@ public sealed class StatusTools(TeklaGate gate)
                 {
                     warnings.Add("No model is open in Tekla.");
                 }
+
+                string? openWarning = OpenDrawingWarning(status);
+                if (openWarning != null)
+                {
+                    warnings.Add(openWarning);
+                }
             }
             catch (BridgeCallException ex)
             {
@@ -64,6 +70,32 @@ public sealed class StatusTools(TeklaGate gate)
             warnings.Add("Tekla is not responding right now (busy or a dialog is open). Wait; do not kill it - unsaved work would be lost.");
         }
 
+        return Result(processes, tekla, running, error, warnings);
+    }
+
+    /// <summary>
+    /// An open drawing blocks DWG/PDF jobs. When the bridge knows it was left open by an interrupted export of this tool it says
+    /// so (then it holds no user edits); otherwise it may be the user's.
+    /// </summary>
+    internal static string? OpenDrawingWarning(JsonElement status)
+    {
+        if (!status.TryGetProperty("open_drawing", out JsonElement open) || open.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        if (status.TryGetProperty("open_drawing_note", out JsonElement note) && note.ValueKind == JsonValueKind.String)
+        {
+            return note.GetString();
+        }
+
+        return "A drawing is open in Tekla (" + open.GetString() + "). DWG/PDF jobs stop while a drawing is open; if no one is editing " +
+               "it, close it in Tekla.";
+    }
+
+    private static CallToolResult Result(IReadOnlyList<TeklaProcess> processes, JsonElement? tekla, BridgeOperation? running, object? error,
+        List<string> warnings)
+    {
         return ToolResults.Ok(new
         {
             running = processes.Count > 0,

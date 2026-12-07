@@ -4,6 +4,7 @@ using Tekla.Structures;
 using Tekla.Structures.Drawing;
 using Tekla.Structures.Model;
 using TeklaMcp.Core.Contracts;
+using TeklaMcp.Core.Engine;
 
 namespace TeklaMcp.Bridge.Services
 {
@@ -52,12 +53,25 @@ namespace TeklaMcp.Bridge.Services
             if (open != null)
             {
                 status.OpenDrawing = (open.GetType().Name + " " + open.Mark + " " + open.Name).Trim();
+                status.OpenDrawingOrigin = Try(() => OriginName(EngineDrawingTracker.OriginOf(open)), "unknown");
+                status.OpenDrawingNote = Try(() => EngineDrawingTracker.Note(open), null);
+            }
+            else
+            {
+                Try(() => EngineDrawingTracker.OriginOf(null), OpenDrawingOrigin.Unknown); // drops a stale record
             }
 
             status.MacroDirectory = Option("XS_MACRO_DIRECTORY");
             status.PlotDirectory = Option("XS_DRAWING_PLOT_FILE_DIRECTORY");
             return status;
         }
+
+        private static string OriginName(OpenDrawingOrigin origin) => origin switch
+        {
+            OpenDrawingOrigin.LeftByInterruptedExport => "left_by_interrupted_export",
+            OpenDrawingOrigin.ExportRunning => "export_running",
+            _ => "unknown",
+        };
 
         public static string? Option(string name)
         {

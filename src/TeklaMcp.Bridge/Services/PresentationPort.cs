@@ -5,79 +5,190 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 using Tekla.Structures.DrawingPresentationModelInterface;
+using TeklaMcp.Core.Engine;
 
 namespace TeklaMcp.Bridge.Services
 {
     /// <summary>
     /// Tekla's DWG engine gets the drawing lines from Tekla's own gRPC "drawing presentation" server. The client finds that
-    /// server only through a per-user registry value written by Tekla:
+    /// server through a per-user registry value:
     ///   HKCU\Software\Trimble\Tekla Structures\&lt;version&gt;\Drawings\PresentationPlugin\&lt;SESSIONNAME|Default&gt;\GrpcServerPort
-    /// Tekla does not always write it (seen 2026-12-03: server running on a port, value missing). Without it every DWG is
-    /// empty. This class checks the connection and, only if it fails, finds the port among the ports the Tekla process
-    /// listens on (the one answering the presentation service's Ping with "Pong") and writes that value - the user approved
-    /// this registry write. Nothing else is changed.
+    /// Tekla writes it under its own SESSIONNAME (e.g. "Console" when started from the desktop); this bridge often runs without
+    /// SESSIONNAME and so reads "Default", where nothing is written. Steps, cheapest and least invasive first:
+    ///   1. the value as the engine reads it now;
+    ///   2. a value Tekla published under another session name - used by switching this process's SESSIONNAME (no write);
+    ///   3. last resort (approved by the user): find the port among the ports Tekla listens on and write it under the reader's
+    ///      key for the duration of the job; a journal file lets the next bridge undo it if this one is killed.
     /// </summary>
     internal static class PresentationPort
     {
         private const string ValueName = "GrpcServerPort";
         private const string Pong = "Pong";
+        private const string SessionVariable = "SESSIONNAME";
+        private const string TeklaRegistryRoot = @"Software\Trimble\Tekla Structures";
+        private const string PluginKey = @"Drawings\PresentationPlugin";
+
+        private static readonly TimeSpan PingTimeout = TimeSpan.FromSeconds(10);
+        private static readonly string JournalPath = EngineState.DefaultPath(EngineState.PortJournalFile);
 
         /// <summary>
-        /// Makes the presentation server reachable for the export. Returns a warning for the tool result (null when all was
-        /// fine) and an undo action that puts the previous registry value back after the export (null when nothing was written),
-        /// so the repair does not outlive the job.
+        /// Makes the presentation server reachable for the export. Returns warnings for the tool result and an undo action that
+        /// restores what was changed (process SESSIONNAME or the registry value) when the job ends; null when nothing changed.
         /// </summary>
-        public static string? Ensure(int teklaProcessId, out Action? undo)
+        public static List<string> Ensure(int teklaProcessId, out Action? undo)
         {
             undo = null;
-            if (Pings())
+            var warnings = new List<string>();
+            string? leftover = RestorePendingJournal();
+            if (leftover != null)
             {
-                return null;
+                warnings.Add(leftover);
             }
 
-            object settings = Settings(out string keyDescription);
-            int previous = GetPort(settings);
-            foreach (int port in ListeningPorts(teklaProcessId).Where(p => p != previous))
+            if (Pings())
             {
+                return warnings;
+            }
+
+            List<int> listening = ListeningPorts(teklaProcessId);
+            string? originalSession = Environment.GetEnvironmentVariable(SessionVariable);
+            string reader = PresentationPortPlan.ReaderSession(originalSession);
+            try
+            {
+                foreach (PublishedPort candidate in PresentationPortPlan.Candidates(PublishedPorts(), listening, reader))
+                {
+                    SetSession(candidate.Session);
+                    if (Pings())
+                    {
+                        Log.Info("Presentation server found via the port Tekla published under session '" + candidate.Session + "' (" +
+                                 candidate.Port + "); using that session name for this export, no registry change.");
+                        undo = () => SetSessionValue(originalSession);
+                        return warnings;
+                    }
+                }
+            }
+            finally
+            {
+                if (undo == null)
+                {
+                    SetSessionValue(originalSession); // also after an exception: never leave the bridge on a foreign session name
+                }
+            }
+            string? written = WriteFoundPort(teklaProcessId, listening, out undo);
+            warnings.Add(written ??
+                "Tekla's drawing presentation server could not be reached and no port of the running Tekla answered; DWG files " +
+                "will be empty and are refused by the content check. Restarting Tekla usually helps.");
+            return warnings;
+        }
+
+        /// <summary>Step 3: scan Tekla's ports, write the one that answers, journal it so it is undone even after a crash.</summary>
+        private static string? WriteFoundPort(int teklaProcessId, List<int> listening, out Action? undo)
+        {
+            undo = null;
+            string session = PresentationPortPlan.ReaderSession(Environment.GetEnvironmentVariable(SessionVariable));
+            object settings = Settings(session);
+            int previous = GetPort(settings);
+            foreach (int port in listening.Where(p => p != previous))
+            {
+                EngineState.Write(JournalPath, new PortJournalEntry
+                {
+                    Session = session,
+                    Written = port,
+                    Previous = previous,
+                    BridgeProcessId = Process.GetCurrentProcess().Id,
+                    WrittenUtc = DateTime.UtcNow,
+                });
                 SetPort(settings, port);
                 if (Pings())
                 {
                     Log.Info("Presentation server found on port " + port + " (Tekla pid " + teklaProcessId + "); " + ValueName +
-                             " written for this export (" + keyDescription + ").");
+                             " written under '" + session + "' for this export.");
                     undo = () => RestoreIfStill(settings, port, previous);
-                    return "Tekla had not published its drawing presentation server port (" + ValueName + " " +
-                           (previous < 0 ? "missing" : "was " + previous) + "); the tool found it on port " + port +
-                           " of the running Tekla and set it in " + keyDescription + " for this export (put back afterwards).";
+                    return "Tekla had not published its drawing presentation server port where this bridge reads it (" + ValueName +
+                           " under '" + session + "' " + (previous < 0 ? "missing" : "was " + previous) + "); the tool found it on port " +
+                           port + " of the running Tekla and set it for this export (put back afterwards).";
                 }
             }
 
-            // Not found: put back what was there so this check never leaves a wrong value behind.
             SetPort(settings, previous);
-            return "Tekla's drawing presentation server could not be reached and no port of the running Tekla answered; " +
-                   "DWG files will be empty and are refused by the content check. Restarting Tekla usually helps.";
+            EngineState.Clear(JournalPath);
+            return null;
         }
 
-        /// <summary>Puts the previous value back unless someone (Tekla) changed the value in the meantime.</summary>
-        private static void RestoreIfStill(object settings, int written, int previous)
+        /// <summary>Undoes a registry write a killed bridge could not undo. Returns a warning when something was restored.</summary>
+        private static string? RestorePendingJournal()
         {
+            PortJournalEntry? entry = EngineState.TryRead<PortJournalEntry>(JournalPath);
+            if (entry == null)
+            {
+                return null;
+            }
+
+            if (entry.BridgeProcessId != Process.GetCurrentProcess().Id && IsAlive(entry.BridgeProcessId))
+            {
+                return null; // another bridge's job is still running; its own undo will run
+            }
+
             try
             {
-                if (GetPort(settings) == written)
-                {
-                    SetPort(settings, previous);
-                    Log.Info(ValueName + " put back to " + previous + ".");
-                }
+                bool restored = RestoreIfStill(Settings(entry.Session), entry.Written, entry.Previous);
+                return restored
+                    ? "Restored " + ValueName + " under '" + entry.Session + "' to " + entry.Previous + ": an earlier export was interrupted " +
+                      "before it could put the value back."
+                    : null;
             }
             catch (Exception ex)
             {
-                Log.Info("Could not put " + ValueName + " back: " + ex.GetType().Name + ": " + ex.Message);
+                Log.Info("Could not undo the journalled " + ValueName + ": " + ex.GetType().Name + ": " + ex.Message);
+                return null;
             }
         }
 
-        private static readonly TimeSpan PingTimeout = TimeSpan.FromSeconds(10);
+        /// <summary>
+        /// Puts the previous value back unless someone (Tekla) changed it meanwhile. The journal is cleared only when that is
+        /// settled (restored, or no longer ours), so a failed restore is retried by the next bridge.
+        /// A missing value is restored as -1, which Tekla's client reads the same way as "not set".
+        /// </summary>
+        private static bool RestoreIfStill(object settings, int written, int previous)
+        {
+            try
+            {
+                if (GetPort(settings) != written)
+                {
+                    EngineState.Clear(JournalPath);
+                    return false;
+                }
 
-        /// <summary>Connects the way Tekla's engine does (registry port) and pings; bounded, since a wrong port may never answer.</summary>
+                SetPort(settings, previous);
+                EngineState.Clear(JournalPath);
+                Log.Info(ValueName + " put back to " + previous + ".");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Could not put " + ValueName + " back (kept in the journal for the next bridge): " + ex.GetType().Name + ": " + ex.Message);
+                return false;
+            }
+        }
+
+        private static bool IsAlive(int processId)
+        {
+            try
+            {
+                using (Process p = Process.GetProcessById(processId))
+                {
+                    return !p.HasExited;
+                }
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Connects the way Tekla's engine does and pings; bounded, since a wrong port may never answer.</summary>
         private static bool Pings()
         {
             Task<bool> ping = Task.Run(() =>
@@ -104,20 +215,67 @@ namespace TeklaMcp.Bridge.Services
             return false;
         }
 
-        // ---------------------------------------------------------------- registry, the same way Tekla's client reads it
+        // ---------------------------------------------------------------- session name of this process (no registry change)
+
+        private static void SetSession(string session) =>
+            SetSessionValue(string.Equals(session, PresentationPortPlan.DefaultSession, StringComparison.OrdinalIgnoreCase) ? null : session);
+
+        private static void SetSessionValue(string? value) => Environment.SetEnvironmentVariable(SessionVariable, value);
+
+        // ---------------------------------------------------------------- registry, the way Tekla's client reads it
+
+        /// <summary>Every GrpcServerPort under ...\Tekla Structures\*\Drawings\PresentationPlugin\* (read only).</summary>
+        private static List<PublishedPort> PublishedPorts()
+        {
+            var found = new List<PublishedPort>();
+            try
+            {
+                using (RegistryKey? root = Registry.CurrentUser.OpenSubKey(TeklaRegistryRoot))
+                {
+                    if (root == null)
+                    {
+                        return found;
+                    }
+
+                    foreach (string version in root.GetSubKeyNames())
+                    {
+                        using (RegistryKey? plugin = root.OpenSubKey(version + @"\" + PluginKey))
+                        {
+                            if (plugin == null)
+                            {
+                                continue;
+                            }
+
+                            foreach (string session in plugin.GetSubKeyNames())
+                            {
+                                using (RegistryKey? key = plugin.OpenSubKey(session))
+                                {
+                                    if (key?.GetValue(ValueName) is int port)
+                                    {
+                                        found.Add(new PublishedPort(session, port));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException || ex is System.IO.IOException)
+            {
+                Log.Info("Could not read published presentation ports: " + ex.Message);
+            }
+
+            return found;
+        }
 
         /// <summary>DotNetKit.AppUserSettingsHelper.CreateTeklaVersionSpecific("Drawings\PresentationPlugin\" + session), by reflection.</summary>
-        private static object Settings(out string keyDescription)
+        private static object Settings(string session)
         {
-            string session = Environment.GetEnvironmentVariable("SESSIONNAME");
-            string relative = @"Drawings\PresentationPlugin\" + (string.IsNullOrEmpty(session) ? "Default" : session);
             Type helper = typeof(Connection).Assembly.GetReferencedAssemblies()
                 .Where(a => a.Name == "DotNetKit").Select(a => Assembly.Load(a)).First()
                 .GetType("DotNetKit.AppUserSettingsHelper", throwOnError: true)!;
-            object settings = helper.GetMethod("CreateTeklaVersionSpecific", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null)!
-                .Invoke(null, new object[] { relative })!;
-            keyDescription = @"HKCU\...\" + relative + @"\" + ValueName;
-            return settings;
+            return helper.GetMethod("CreateTeklaVersionSpecific", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null)!
+                .Invoke(null, new object[] { PluginKey + @"\" + session })!;
         }
 
         private static int GetPort(object settings) =>
@@ -141,12 +299,12 @@ namespace TeklaMcp.Bridge.Services
         internal static List<int> ListeningPorts(int processId)
         {
             var ports = new SortedSet<int>();
-            Collect(AfInet, rowSize: 24, portOffset: 8, pidOffset: 20, processId, ports);
-            Collect(AfInet6, rowSize: 56, portOffset: 20, pidOffset: 52, processId, ports);
+            ports.UnionWith(TcpTable.ListeningPorts(ReadTable(AfInet), TcpTable.Ipv4RowSize, TcpTable.Ipv4PortOffset, TcpTable.Ipv4PidOffset, processId));
+            ports.UnionWith(TcpTable.ListeningPorts(ReadTable(AfInet6), TcpTable.Ipv6RowSize, TcpTable.Ipv6PortOffset, TcpTable.Ipv6PidOffset, processId));
             return ports.ToList();
         }
 
-        private static void Collect(int family, int rowSize, int portOffset, int pidOffset, int processId, SortedSet<int> ports)
+        private static byte[] ReadTable(int family)
         {
             int size = 0;
             GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, TcpTableOwnerPidListener, 0);
@@ -155,22 +313,12 @@ namespace TeklaMcp.Bridge.Services
             {
                 if (GetExtendedTcpTable(buffer, ref size, false, family, TcpTableOwnerPidListener, 0) != 0)
                 {
-                    return;
+                    return Array.Empty<byte>();
                 }
 
-                int rows = Marshal.ReadInt32(buffer);
-                for (int i = 0; i < rows; i++)
-                {
-                    IntPtr row = buffer + 4 + i * rowSize;
-                    if (Marshal.ReadInt32(row + pidOffset) != processId)
-                    {
-                        continue;
-                    }
-
-                    // dwLocalPort: port in network byte order in the low 16 bits.
-                    int raw = Marshal.ReadInt32(row + portOffset);
-                    ports.Add(((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF));
-                }
+                var bytes = new byte[size];
+                Marshal.Copy(buffer, bytes, 0, size);
+                return bytes;
             }
             finally
             {

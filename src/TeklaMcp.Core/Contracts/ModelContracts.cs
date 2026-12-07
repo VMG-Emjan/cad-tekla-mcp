@@ -178,6 +178,12 @@ namespace TeklaMcp.Core.Contracts
         public string? ProjectName { get; set; }
         public string? ProjectNumber { get; set; }
         public string? OpenDrawing { get; set; }
+
+        /// <summary>unknown (may be the user's), left_by_interrupted_export, export_running; null when no drawing is open.</summary>
+        public string? OpenDrawingOrigin { get; set; }
+
+        /// <summary>What to do about the open drawing, when its origin is known.</summary>
+        public string? OpenDrawingNote { get; set; }
         public string? MacroDirectory { get; set; }
         public string? PlotDirectory { get; set; }
         public int BridgeProcessId { get; set; }

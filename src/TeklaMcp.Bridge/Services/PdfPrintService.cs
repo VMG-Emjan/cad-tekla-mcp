@@ -1,8 +1,10 @@
 using System;
+using System.IO;
 using System.Threading;
 using Tekla.Structures.Drawing;
 using TeklaMcp.Core.Contracts;
 using TeklaMcp.Core.Drawings;
+using TeklaMcp.Core.Output;
 using TeklaMcp.Core.Protocol;
 
 namespace TeklaMcp.Bridge.Services
@@ -22,6 +24,7 @@ namespace TeklaMcp.Bridge.Services
                 return job.DryRunResult();
             }
 
+            int uncheckable = 0;
             try
             {
                 job.CreateFolders();
@@ -36,7 +39,19 @@ namespace TeklaMcp.Bridge.Services
                     var (file, drawing) = job.Batch[i];
                     progress.Report(i, job.Batch.Count, "PDF " + Wildcard.StripBrackets(file.Drawing.Mark));
                     string staged = job.StagingPathFor(i);
-                    job.Commit(file, staged, PrintOne(session, drawing, attributes, staged));
+                    string? error = PrintOne(session, drawing, attributes, staged);
+                    if (error == null)
+                    {
+                        error = ContentError(staged, Wildcard.StripBrackets(file.Drawing.Mark), ref uncheckable);
+                    }
+
+                    job.Commit(file, staged, error);
+                }
+
+                if (uncheckable > 0)
+                {
+                    job.Result.Warnings.Add(uncheckable + " PDF file(s) could not be checked for drawing content (no readable content " +
+                                            "stream); they were saved - open one to make sure it is not empty.");
                 }
 
                 progress.Report(job.Batch.Count, job.Batch.Count, "done");
@@ -65,6 +80,34 @@ namespace TeklaMcp.Bridge.Services
             catch (Exception ex)
             {
                 return "PrintDrawing failed: " + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Refuses a PDF in which nothing is drawn (like the DWG check: "the file exists" is not "the drawing is in it").
+        /// A PDF whose content streams cannot be read is kept and counted, since the check is a heuristic.
+        /// </summary>
+        private static string? ContentError(string staged, string mark, ref int uncheckable)
+        {
+            try
+            {
+                PdfContentReport report = PdfContent.Analyze(File.ReadAllBytes(staged));
+                Log.Info("PDF " + mark + ": " + report.DrawingOperators + " drawing operators in " + report.DecodedStreams + "/" +
+                         report.Streams + " streams.");
+                if (!report.Checked)
+                {
+                    uncheckable++;
+                    return null;
+                }
+
+                return report.HasDrawing
+                    ? null
+                    : "Tekla printed a PDF without drawing content (empty sheet), so it was not saved. The file stays in the tool's " +
+                      "staging folder for inspection.";
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return "The printed PDF could not be read back (" + ex.Message + "), so it was not saved.";
             }
         }
 

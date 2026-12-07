@@ -35,9 +35,11 @@ public sealed class DrawingTools(TeklaGate gate)
         "nothing and lists the conflicts, unless skip_existing=true (keep them, report as skipped - use this to resume) or overwrite=true " +
         "(replace them). name_template tokens: {plot_file_name} {mark} {name} {title1} {title2} {title3} " +
         "{kind} {id}. group_by_kind=true puts files into '1-General Arrangement Drawings', '2-Assembly Drawings', '3-Single Drawings', … " +
-        "Work in batches: offset/limit, call again with offset=next_offset until next_offset is null. For multi-batch jobs prefer " +
+        "Work in batches: offset/limit, call again with offset=next_offset until next_offset is null - or set all_batches=true to let the " +
+        "tool run every batch in one call (it stops at the first batch that stops or fails). For multi-batch jobs prefer " +
         "drawing_ids (from list_drawings) so the selection cannot shift between batches. Use dry_run=true first to see the planned paths. " +
-        "If the result has stopped=true, the batch stopped early; files in written are complete.";
+        "If the result has stopped=true, the batch stopped early; files in written are complete. Large results are summarized " +
+        "(result_detail=auto); failures are always listed.";
 
     [McpServerTool(Name = "list_drawings", Title = "List drawings", ReadOnly = true, Idempotent = true, Destructive = false, OpenWorld = false)]
     [Description("List the model's drawings: id, kind (ga/assembly/single/cast_unit/multi), mark, name, titles, sheet size, dates, " +
@@ -103,6 +105,8 @@ public sealed class DrawingTools(TeklaGate gate)
         [Description("Only report planned file paths; write nothing.")] bool dry_run = false,
         [Description("Batch start within the selection (sorted by kind, then mark).")] int offset = 0,
         [Description("Batch size (1-300).")] int limit = 50,
+        [Description("Run every batch until next_offset is null, in this one call.")] bool all_batches = false,
+        [Description(OutputRunner.DetailHelp)] string result_detail = OutputRunner.DetailAuto,
         IProgress<ProgressNotificationValue>? progress = null,
         CancellationToken ct = default)
     {
@@ -116,7 +120,7 @@ public sealed class DrawingTools(TeklaGate gate)
             };
             FillOutput(p, output_dir, drawing_ids, use_tekla_selection, all_drawings, kinds, mark, name, title, up_to_date, overwrite,
                 skip_existing, name_template, group_by_kind, kind_folders, dry_run, offset, limit, MaxPdfBatch);
-            return gate.CallAsync(BridgeMethods.PrintPdf, p, PdfIdle, progress, ct);
+            return OutputRunner.RunAsync(gate, BridgeMethods.PrintPdf, p, all_batches, OutputRunner.ParseDetail(result_detail), PdfIdle, progress, ct);
         }
         catch (ToolArgumentException ex)
         {
@@ -153,6 +157,8 @@ public sealed class DrawingTools(TeklaGate gate)
         [Description("Only report planned file paths; write nothing.")] bool dry_run = false,
         [Description("Batch start within the selection (sorted by kind, then mark).")] int offset = 0,
         [Description("Batch size (1-200). Large GA drawings can take a minute each.")] int limit = 20,
+        [Description("Run every batch until next_offset is null, in this one call.")] bool all_batches = false,
+        [Description(OutputRunner.DetailHelp)] string result_detail = OutputRunner.DetailAuto,
         IProgress<ProgressNotificationValue>? progress = null,
         CancellationToken ct = default)
     {
@@ -170,7 +176,8 @@ public sealed class DrawingTools(TeklaGate gate)
 
             FillOutput(p, output_dir, drawing_ids, use_tekla_selection, all_drawings, kinds, mark, name, title, up_to_date, overwrite,
                 skip_existing, name_template, group_by_kind, kind_folders, dry_run, offset, limit, MaxDwgBatch);
-            return gate.CallAsync(BridgeMethods.ExportDwg, p, DwgIdle, progress, ct, DwgCancelGrace);
+            return OutputRunner.RunAsync(gate, BridgeMethods.ExportDwg, p, all_batches, OutputRunner.ParseDetail(result_detail), DwgIdle, progress, ct,
+                DwgCancelGrace);
         }
         catch (ToolArgumentException ex)
         {

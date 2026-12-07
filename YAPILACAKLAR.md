@@ -113,8 +113,32 @@ rule + `SnapshotToModelSpace = true` → the same assembly drawing became 747 KB
 6. ~~Bump the version to 1.0.1~~ — done.
 7. Optional: during a DWG job, count exceptions originating from `DrawingExport.*` with `AppDomain.FirstChanceException` and
    report them as a warning in the result (to make other errors swallowed by the engine visible).
-8. **Port finding (not verified):** on 07.12 the Tekla started by the user wrote the value under
-   `PresentationPlugin\Console\GrpcServerPort`, while the bridge reads `…\Default` because SESSIONNAME is empty in its
-   environment. The "Tekla does not publish the port" cases may come from this session-name mismatch. Improvement:
-   `PresentationPort` should first try the ports found under every `PresentationPlugin` sub-key (those the running Tekla
-   listens on) and fall back to the port scan only if none answers.
+8. ~~Port finding~~ — **done and verified in 1.0.2 (07.12):** Tekla writes the port under its own SESSIONNAME
+   (`PresentationPlugin\Console`), the bridge read `…\Default`. `PresentationPort` now tries the ports published under every
+   sub-key first (switching only this process's SESSIONNAME, no registry write); the registry write is the last resort and is
+   journalled (`%LOCALAPPDATA%\TeklaMcp\presentation-port.json`) so the next bridge undoes it if this one is killed. Real
+   Tekla: B.x exported via "Console" (61160), 12 983 entities, nothing written to the registry.
+
+## 1.0.2 (07.12) — done in this round
+
+- Open drawing left by an interrupted export: the engine's background drawing is recorded
+  (`%LOCALAPPDATA%\TeklaMcp\engine-open-drawing.json`); `tekla_status` (`open_drawing_origin`, `open_drawing_note`, a warning)
+  and `DRAWING_OPEN` say so. The tool still never closes a drawing.
+- PDF content check (`PdfContent`, like the DWG check): a PDF with nothing drawn is failed; unreadable content streams →
+  kept with a warning.
+- `all_batches=true` (the server runs every batch and merges) and `result_detail` (auto / full / summary) for PDF and DWG.
+- Exceptions swallowed inside Tekla's DWG engine (`DrawingExport.*`, worker thread) are counted and reported per drawing.
+- `TraceCollector` moved to Core; 326 tests (Core engine logic, PDF analyser, OutputRunner, status warning).
+- Independent review (`ecc:csharp-reviewer`): 2 HIGH + MEDIUM findings fixed (record kept after a failed export, PDF
+  "unchecked" when a stream cannot be read, SESSIONNAME restored on exceptions, journal kept until restore succeeds,
+  cancel keeps merged results, non-advancing offset guard, per-process temp names).
+- Old `dist` deleted; Claude Code registered to `releases\1.0.2`.
+
+## Open
+
+- **`print_drawings_pdf` produces no file:** on 07.12 `DrawingHandler.PrintDrawing` returned without starting a print job (Tekla's
+  DPMPrinter_PrintJob log stays empty), so no PDF appears and the tool reports "No complete PDF appeared within 120 s". It was
+  never verified before. Investigate the API requirements (open drawing? printer attributes / PdfPrintOptions?). The new PDF
+  content check is therefore only unit-tested.
+- A missing GrpcServerPort value is restored as -1 (Tekla's client reads it as "not set") instead of being deleted.
+- Swallowed-exception counting is best-effort (worker thread only; source taken from `TargetSite`).

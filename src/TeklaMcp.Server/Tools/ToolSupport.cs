@@ -50,10 +50,18 @@ public sealed class TeklaGate(ITeklaProcessProbe probe, ITeklaBridge bridge)
     public async Task<CallToolResult> CallAsync(string method, object parameters, TimeSpan timeout,
         IProgress<ProgressNotificationValue>? progress, CancellationToken ct, TimeSpan? cancelGrace = null)
     {
+        GateResult r = await CallRawAsync(method, parameters, timeout, progress, ct, cancelGrace).ConfigureAwait(false);
+        return r.Error ?? ToolResults.Ok(r.Value!.Value);
+    }
+
+    /// <summary>Like <see cref="CallAsync"/>, but keeps the bridge result as JSON (for tools that combine several calls).</summary>
+    public async Task<GateResult> CallRawAsync(string method, object parameters, TimeSpan timeout,
+        IProgress<ProgressNotificationValue>? progress, CancellationToken ct, TimeSpan? cancelGrace = null)
+    {
         CallToolResult? blocked = CheckSingleTekla(Processes());
         if (blocked != null)
         {
-            return blocked;
+            return new GateResult(null, blocked, ErrorText(blocked));
         }
 
         try
@@ -62,13 +70,16 @@ public sealed class TeklaGate(ITeklaProcessProbe probe, ITeklaBridge bridge)
                 ? null
                 : new Progress<BridgeProgress>(p => progress.Report(new ProgressNotificationValue { Progress = p.Done, Total = p.Total, Message = p.Message }));
             JsonElement result = await bridge.CallAsync(method, parameters, timeout, forward, ct, cancelGrace).ConfigureAwait(false);
-            return ToolResults.Ok(result);
+            return new GateResult(result, null, null);
         }
         catch (BridgeCallException ex)
         {
-            return ToolResults.Error(ex.Code, ex.Message, ex.Details, ToolResults.HintFor(ex.Code));
+            return new GateResult(null, ToolResults.Error(ex.Code, ex.Message, ex.Details, ToolResults.HintFor(ex.Code)), ex.Code + ": " + ex.Message);
         }
     }
+
+    private static string ErrorText(CallToolResult error) =>
+        string.Concat(error.Content.OfType<TextContentBlock>().Select(c => c.Text));
 
     public static CallToolResult? CheckSingleTekla(IReadOnlyList<TeklaProcess> processes)
     {
@@ -212,3 +223,6 @@ public static class ToolArgs
 }
 
 public sealed class ToolArgumentException(string message) : Exception(message);
+
+/// <summary>A bridge call through the gate: either a JSON value or an error tool result (with a one-line text).</summary>
+public sealed record GateResult(JsonElement? Value, CallToolResult? Error, string? ErrorText);
