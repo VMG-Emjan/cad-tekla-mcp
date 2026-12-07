@@ -4,7 +4,7 @@
 
 | Rule | Enforcement |
 |---|---|
-| The model is not saved | There is no `Save`/`CommitChanges` call in the bridge. The DWG engine closes the drawing with `CloseActiveDrawing()` = `CloseActiveDrawing(false)` (verified via IL), i.e. it does not save. |
+| The model is not saved | There is no `Save`/`CommitChanges` call in the bridge. The DWG engine and `PrintDrawing` (PDF) close the drawing with `CloseActiveDrawing()` = `CloseActiveDrawing(false)` (verified via IL), i.e. they do not save. |
 | Model objects are not modified | No `Modify/Insert/Delete`, numbering or drawing update. Drawings that Tekla cannot open (e.g. numbering not up to date) are reported as "failed"; no update is done. |
 | No deletion | No user file is deleted. Only the tool's own **empty** temporary folder (`output_dir\.tekla-mcp-staging-*`) is removed when the job finishes; if it is not empty a warning is given and it is left untouched. |
 | Writes only to `output_dir` | An absolute local path is required; drive roots, `C:\TeklaStructures`, `Program Files`, `Windows`, `ProgramData\Trimble` are rejected; 8.3 short names, `:` (ADS), UNC (unless on the allow list) are rejected; junctions/symlinks and the real (physical) path are checked with `GetFinalPathNameByHandle`; file names are sanitized; every target path is verified to be inside `output_dir`. Optional allowed roots: `TEKLA_MCP_OUTPUT_ROOTS`. |

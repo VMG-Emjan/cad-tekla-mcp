@@ -99,13 +99,18 @@ If the macro changes, its hash changes and it needs approval again.
 
 ## Known limitations
 
-- **If numbering is not up to date**, Tekla refuses to open assembly/single drawings; DWG export of these drawings is "failed".
+- **If numbering is not up to date**, Tekla refuses to open assembly/single drawings; DWG export and PDF printing of these drawings is "failed".
   Numbering modifies the model; the decision is the user's, the tool does not do it.
 - Reading the full drawing list takes ~20-30 s (the Tekla API makes one remote call per drawing). The list is cached for
   2 min; the output tools refresh it on every call.
 - Tekla's plot file names come from the environment template (e.g. `Zespół B1-`); use `name_template` for package naming.
 - `query_parts` returns at most 20,000 parts per region; if the grid is rotated, the search box grows (a warning is given).
 - If two Tekla instances are open at the same time, the tools do not work (the Open API cannot choose which one to connect to).
+- DWG export and PDF printing refuse to start while a drawing is open in Tekla (`DRAWING_OPEN`) and stop if one is opened
+  during the job: both open and close each drawing in the background.
+- PDF printing (Tekla's DPMPrinterCommand) and the DWG engine read the drawing from Tekla's presentation server; the tool
+  finds its port before the job (see [architecture](architecture.md)). With `paper_size=auto` a very long GA sheet is fitted
+  onto the largest paper, so it comes out small.
 - In one Tekla session the DWG engine got stuck at the "Creating marks..." stage; closing Tekla without saving and reopening it fixed it.
 
 ## Troubleshooting

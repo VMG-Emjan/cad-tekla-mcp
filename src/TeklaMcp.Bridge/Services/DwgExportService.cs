@@ -50,24 +50,13 @@ namespace TeklaMcp.Bridge.Services
                 return job.DryRunResult();
             }
 
-            Drawing? open = session.Drawings.GetActiveDrawing();
-            string? openNote = open == null ? null : EngineDrawingTracker.Note(open);
-            if (open == null)
-            {
-                EngineDrawingTracker.OriginOf(null); // drops a stale record of an interrupted export
-            }
-            else
-            {
-                throw new BridgeException(ErrorCodes.DrawingOpen,
-                    "A drawing is open in Tekla (" + Wildcard.StripBrackets(open.Mark) + "). Close it first: the DWG export opens and closes " +
-                    "each drawing in the background and must not touch a drawing you are editing." + (openNote == null ? "" : " " + openNote));
-            }
+            EngineDrawingTracker.ThrowIfDrawingOpen(session, "DWG export");
 
             Action? undoPort = null;
             try
             {
                 job.CreateFolders();
-                EnsurePresentationServer(job.Result.Warnings, out undoPort);
+                PresentationPort.EnsureForJob(job.Result.Warnings, PresentationPort.DwgEffect, out undoPort);
                 ExportBatch(session, job, settings, versionKey, modelPath, progress, cancellation);
                 AddNumberingHint(job.Result);
             }
@@ -112,16 +101,10 @@ namespace TeklaMcp.Bridge.Services
                     break;
                 }
 
-                // A drawing may be open: opened by the user meanwhile, or left open by a failed export. Never close it
-                // (it could be the user's, with unsaved edits): stop and report.
-                Drawing? open = ActiveDrawing(session, out bool unknown);
-                if (open != null || unknown)
+                string? openStop = EngineDrawingTracker.StopReasonIfDrawingOpen(session);
+                if (openStop != null)
                 {
-                    string? note = open == null ? null : EngineDrawingTracker.Note(open);
-                    job.Stop(i, open != null
-                        ? "A drawing is open in Tekla (" + Wildcard.StripBrackets(open.Mark) + "); stopped without touching it. Close it in Tekla and continue with next_offset." +
-                          (note == null ? "" : " " + note)
-                        : "Could not check whether a drawing is open in Tekla; stopped to be safe.");
+                    job.Stop(i, openStop);
                     break;
                 }
 
@@ -223,45 +206,6 @@ namespace TeklaMcp.Bridge.Services
             }
 
             return parts.Count == 0 ? null : "Tekla's DWG engine: " + string.Join("; ", parts) + ".";
-        }
-
-        /// <summary>The engine reads drawing lines from Tekla's presentation server; see <see cref="PresentationPort"/>.</summary>
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void EnsurePresentationServer(List<string> warnings, out Action? undo)
-        {
-            undo = null;
-            int? pid = PresentationPort.TeklaProcessId();
-            if (pid == null)
-            {
-                return; // the server side already refuses to run with zero or several Tekla processes
-            }
-
-            try
-            {
-                warnings.AddRange(PresentationPort.Ensure(pid.Value, out undo));
-            }
-            catch (Exception ex)
-            {
-                Log.Info("Presentation server check failed: " + ex.GetType().Name + ": " + LogText(ex.Message));
-                warnings.Add("Could not check Tekla's drawing presentation server (" + ex.GetType().Name + "); " +
-                             "if the DWG files come out empty, restart Tekla.");
-            }
-        }
-
-        /// <summary>The active drawing; if it cannot be read, assume one is open (fail closed: stop, touch nothing).</summary>
-        private static Drawing? ActiveDrawing(TeklaSession session, out bool unknown)
-        {
-            unknown = false;
-            try
-            {
-                return session.Drawings.GetActiveDrawing();
-            }
-            catch (Exception ex)
-            {
-                Log.Info("Could not read the active drawing: " + ex.Message);
-                unknown = true;
-                return null;
-            }
         }
 
         private static string LogText(string? s) => (s ?? "").Replace('\r', ' ').Replace('\n', ' ');
@@ -367,7 +311,7 @@ namespace TeklaMcp.Bridge.Services
             return e.GetType().Name + ": " + e.Message;
         }
 
-        private static void AddNumberingHint(OutputResult result)
+        internal static void AddNumberingHint(OutputResult result)
         {
             if (result.Failed.Count == 0)
             {

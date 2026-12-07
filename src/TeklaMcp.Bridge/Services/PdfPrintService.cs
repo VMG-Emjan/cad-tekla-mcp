@@ -9,10 +9,18 @@ using TeklaMcp.Core.Protocol;
 
 namespace TeklaMcp.Bridge.Services
 {
-    /// <summary>print_drawings_pdf via DrawingHandler.PrintDrawing(drawing, DPMPrinterAttributes, file) into staging.</summary>
+    /// <summary>
+    /// print_drawings_pdf via DrawingHandler.PrintDrawing(drawing, DPMPrinterAttributes, file) into staging. Tekla opens the drawing
+    /// in the background, runs DPMPrinterCommand.exe (which reads the lines from the drawing presentation server, see
+    /// <see cref="PresentationPort"/>) and closes the drawing again without saving. If the printer cannot reach that server it
+    /// exits without a file and without an error, so the port is made reachable before the job.
+    /// </summary>
     internal static class PdfPrintService
     {
-        private static readonly TimeSpan FileWait = TimeSpan.FromSeconds(120);
+        // PrintDrawing returns only after DPMPrinterCommand has exited, so the file is already there or will never come.
+        private static readonly TimeSpan FileWait = TimeSpan.FromSeconds(30);
+
+        private const string PrinterLogHint = @"Tekla's printer log is %LOCALAPPDATA%\Trimble\Tekla Structures\<version>\Logs\DPMPrinter-<pid>.log";
 
         public static OutputResult Print(TeklaSession session, PrintPdfParams p, IProgressSink progress, CancellationToken cancellation)
         {
@@ -24,10 +32,14 @@ namespace TeklaMcp.Bridge.Services
                 return job.DryRunResult();
             }
 
+            EngineDrawingTracker.ThrowIfDrawingOpen(session, "PDF printing");
+
             int uncheckable = 0;
+            Action? undoPort = null;
             try
             {
                 job.CreateFolders();
+                PresentationPort.EnsureForJob(job.Result.Warnings, PresentationPort.PdfEffect, out undoPort);
                 for (int i = 0; i < job.Batch.Count; i++)
                 {
                     if (cancellation.IsCancellationRequested)
@@ -36,10 +48,18 @@ namespace TeklaMcp.Bridge.Services
                         break;
                     }
 
+                    // Tekla's PrintDrawing would switch away from a drawing opened meanwhile: stop instead.
+                    string? openStop = EngineDrawingTracker.StopReasonIfDrawingOpen(session);
+                    if (openStop != null)
+                    {
+                        job.Stop(i, openStop);
+                        break;
+                    }
+
                     var (file, drawing) = job.Batch[i];
                     progress.Report(i, job.Batch.Count, "PDF " + Wildcard.StripBrackets(file.Drawing.Mark));
                     string staged = job.StagingPathFor(i);
-                    string? error = PrintOne(session, drawing, attributes, staged);
+                    string? error = PrintOne(session, drawing, file.Drawing, attributes, staged);
                     if (error == null)
                     {
                         error = ContentError(staged, Wildcard.StripBrackets(file.Drawing.Mark), ref uncheckable);
@@ -54,28 +74,39 @@ namespace TeklaMcp.Bridge.Services
                                             "stream); they were saved - open one to make sure it is not empty.");
                 }
 
+                DwgExportService.AddNumberingHint(job.Result); // same refusal as DWG: Tekla opens no drawing until numbering is run
                 progress.Report(job.Batch.Count, job.Batch.Count, "done");
             }
             finally
             {
+                undoPort?.Invoke();
                 job.Finish();
             }
 
             return job.Result;
         }
 
-        private static string? PrintOne(TeklaSession session, Drawing drawing, DPMPrinterAttributes attributes, string staged)
+        private static string? PrintOne(TeklaSession session, Drawing drawing, DrawingRecord info, DPMPrinterAttributes attributes, string staged)
         {
             try
             {
-                if (!session.Drawings.PrintDrawing(drawing, attributes, staged))
+                // PrintDrawing opens the drawing in the background; recorded so an interrupted job's leftover can be recognised.
+                EngineDrawingTracker.Opening(info.Id, info.Mark);
+                bool printed = session.Drawings.PrintDrawing(drawing, attributes, staged);
+                if (printed || EngineDrawingTracker.StopReasonIfDrawingOpen(session) == null)
                 {
-                    return "Tekla PrintDrawing returned false.";
+                    EngineDrawingTracker.Closed(); // PrintDrawing closed it again; after a failure the record stays while one is open
+                }
+
+                if (!printed)
+                {
+                    return "Tekla PrintDrawing returned false (Tekla could not open the drawing or start its PDF printer).";
                 }
 
                 return OutputJob.WaitForFile(staged, FileWait, isPdf: true)
                     ? null
-                    : "No complete PDF appeared within " + FileWait.TotalSeconds + " s (it may still be printing; nothing was replaced).";
+                    : "Tekla's PDF printer finished without writing a file (usually: it could not reach Tekla's drawing presentation " +
+                      "server - see the warnings; restarting Tekla helps). " + PrinterLogHint + ".";
             }
             catch (Exception ex)
             {

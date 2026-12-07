@@ -12,7 +12,7 @@ using TeklaMcp.Core.Engine;
 namespace TeklaMcp.Bridge.Services
 {
     /// <summary>
-    /// Tekla's DWG engine gets the drawing lines from Tekla's own gRPC "drawing presentation" server. The client finds that
+    /// Tekla's DWG engine and its PDF printer (DPMPrinterCommand) get the drawing lines from Tekla's own gRPC "drawing presentation" server. The client finds that
     /// server through a per-user registry value:
     ///   HKCU\Software\Trimble\Tekla Structures\&lt;version&gt;\Drawings\PresentationPlugin\&lt;SESSIONNAME|Default&gt;\GrpcServerPort
     /// Tekla writes it under its own SESSIONNAME (e.g. "Console" when started from the desktop); this bridge often runs without
@@ -33,11 +33,43 @@ namespace TeklaMcp.Bridge.Services
         private static readonly TimeSpan PingTimeout = TimeSpan.FromSeconds(10);
         private static readonly string JournalPath = EngineState.DefaultPath(EngineState.PortJournalFile);
 
+        /// <summary>What an unreachable server means for a DWG job (the engine writes empty drawings).</summary>
+        public const string DwgEffect = "DWG files will be empty and are refused by the content check";
+
+        /// <summary>What it means for a PDF job (Tekla's DPMPrinterCommand silently writes no file).</summary>
+        public const string PdfEffect = "Tekla's PDF printer will write no file";
+
         /// <summary>
-        /// Makes the presentation server reachable for the export. Returns warnings for the tool result and an undo action that
+        /// <see cref="Ensure"/> for one output job: adds its warnings, never throws. Child processes such as Tekla's
+        /// DPMPrinterCommand inherit the process SESSIONNAME switched here, so they find the server too.
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static void EnsureForJob(List<string> warnings, string failureEffect, out Action? undo)
+        {
+            undo = null;
+            int? pid = TeklaProcessId();
+            if (pid == null)
+            {
+                return; // the server side already refuses to run with zero or several Tekla processes
+            }
+
+            try
+            {
+                warnings.AddRange(Ensure(pid.Value, failureEffect, out undo));
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Presentation server check failed: " + ex.GetType().Name + ": " + (ex.Message ?? "").Replace('\r', ' ').Replace('\n', ' '));
+                warnings.Add("Could not check Tekla's drawing presentation server (" + ex.GetType().Name + "); if the output comes out " +
+                             "empty or missing, restart Tekla.");
+            }
+        }
+
+        /// <summary>
+        /// Makes the presentation server reachable for the job. Returns warnings for the tool result and an undo action that
         /// restores what was changed (process SESSIONNAME or the registry value) when the job ends; null when nothing changed.
         /// </summary>
-        public static List<string> Ensure(int teklaProcessId, out Action? undo)
+        public static List<string> Ensure(int teklaProcessId, string failureEffect, out Action? undo)
         {
             undo = null;
             var warnings = new List<string>();
@@ -78,8 +110,8 @@ namespace TeklaMcp.Bridge.Services
             }
             string? written = WriteFoundPort(teklaProcessId, listening, out undo);
             warnings.Add(written ??
-                "Tekla's drawing presentation server could not be reached and no port of the running Tekla answered; DWG files " +
-                "will be empty and are refused by the content check. Restarting Tekla usually helps.");
+                "Tekla's drawing presentation server could not be reached and no port of the running Tekla answered; " +
+                failureEffect + ". Restarting Tekla usually helps.");
             return warnings;
         }
 

@@ -1,6 +1,6 @@
 # Where we left off and next steps
 
-Last updated: 04.12.2026 (afternoon)
+Last updated: 07.12.2026
 
 ## Where we left off
 
@@ -134,11 +134,22 @@ rule + `SnapshotToModelSpace = true` → the same assembly drawing became 747 KB
   cancel keeps merged results, non-advancing offset guard, per-process temp names).
 - Old `dist` deleted; Claude Code registered to `releases\1.0.2`.
 
+## 1.0.3 (07.12) — PDF fixed
+
+- **Cause of "no PDF":** `PrintDrawing` opens the drawing in the background and runs Tekla's
+  `DPMPrinterCommand.exe … printActive:true` (found via IL). That program reads the drawing from the drawing presentation
+  server (`DpmData.LoadDpmFromActiveDrawing` → `DrawingPresentationModelInterface.Connection`) and, when it cannot reach it,
+  returns silently: its log only says "started / ended" after 6 s. It inherits the bridge's environment, so it read
+  `PresentationPlugin\Default` like the DWG engine did before 1.0.2. Fix: the port lookup (`PresentationPort.EnsureForJob`)
+  now runs before PDF jobs too.
+- PDF printing now refuses to start with a drawing open (`DRAWING_OPEN`) and stops if one is opened during the job (before,
+  Tekla would have switched away from it); the background drawing is recorded like the DWG engine's; the numbering hint is
+  added; a missing file is reported after 30 s instead of 120 s, with the printer log location.
+- **Real Tekla (a real project model, not in the repository):** 1 GA, 4 assembly and 1 single drawing printed with drawing
+  content (also from the 1.0.3 release build); one single drawing failed (numbering, as with DWG). The port was found via
+  'Console' with no registry write; no drawing left open. A very long GA sheet comes out small with `paper_size=auto`.
+
 ## Open
 
-- **`print_drawings_pdf` produces no file:** on 07.12 `DrawingHandler.PrintDrawing` returned without starting a print job (Tekla's
-  DPMPrinter_PrintJob log stays empty), so no PDF appears and the tool reports "No complete PDF appeared within 120 s". It was
-  never verified before. Investigate the API requirements (open drawing? printer attributes / PdfPrintOptions?). The new PDF
-  content check is therefore only unit-tested.
 - A missing GrpcServerPort value is restored as -1 (Tekla's client reads it as "not set") instead of being deleted.
 - Swallowed-exception counting is best-effort (worker thread only; source taken from `TargetSite`).

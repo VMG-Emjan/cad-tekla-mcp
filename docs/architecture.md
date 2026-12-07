@@ -54,14 +54,21 @@ too. Only one operation runs at a time; a second call gets `BUSY`.
 7. **Presentation server port:** the engine gets the lines from Tekla's gRPC "drawing presentation" server; it reads the
    port from the value
    `HKCU\Software\Trimble\Tekla Structures\<version>\Drawings\PresentationPlugin\<SESSIONNAME|Default>\GrpcServerPort`.
-   Tekla does not always write this value (no value while the server is running → empty DWG). The bridge first tries the
-   connection; if that fails it sends a `Ping` only to the ports the running Tekla process is listening on, writes the
-   one that answers for this job, and restores the old value when the job finishes (if Tekla changed it in the
-   meantime, it is left alone).
+   Tekla writes it under its own SESSIONNAME (e.g. `Console`), while the bridge often runs without one and reads
+   `Default` (no value there → empty DWG). The bridge first tries the connection; then the ports Tekla published under
+   other session names, by switching only its own process's SESSIONNAME (no registry write); as a last resort it sends a
+   `Ping` to the ports the running Tekla listens on, writes the one that answers for this job (journalled, so a killed
+   bridge's value is undone by the next one) and restores the old value when the job finishes.
 8. **Empty output check:** because the engine swallows per-object errors, "file written" does not mean the content was
    written. The bridge reads each DWG back with Tekla's Teigha host and counts the entities outside viewports. If the
    count is not greater than the layer template's own count, the drawing is marked `failed` and the file is not moved to
    the target folder.
+9. **PDF (1.0.3):** `DrawingHandler.PrintDrawing(drawing, DPMPrinterAttributes, file)` opens the drawing in the background,
+   runs `bin\applications\Tekla\Model\DPMPrinter\DPMPrinterCommand.exe … printActive:true` and closes the drawing without
+   saving. That program reads the drawing from the same presentation server; when it cannot reach it, it exits without a
+   file and without an error (its log, `%LOCALAPPDATA%\Trimble\Tekla Structures\<version>\Logs\DPMPrinter-<pid>.log`,
+   just says "started / ended"). It inherits the bridge's environment, so the step-7 port lookup runs before PDF jobs too.
+   Each PDF is checked for drawing operators like the DWG check.
 
 ## Technologies
 
