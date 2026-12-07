@@ -12,12 +12,13 @@ Tekla MCP does it through Tekla's own engines, writes only to the folder you cho
 [![Tekla Structures 2026](https://img.shields.io/badge/Tekla%20Structures-2026-0063a3?style=flat-square)](https://www.tekla.com/products/tekla-structures)
 [![.NET 10](https://img.shields.io/badge/.NET-10%20%2B%20Framework%204.8-512bd4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![MCP](https://img.shields.io/badge/MCP-C%23%20SDK%202.4-000000?style=flat-square)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-283%20passing-2ea44f?style=flat-square)](docs/testing.md)
+[![Tests](https://img.shields.io/badge/tests-326%20passing-2ea44f?style=flat-square)](docs/testing.md)
 [![Read-only](https://img.shields.io/badge/model-read--only-f4c430?style=flat-square)](docs/safety.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
 <sub>**English** · [Türkçe sürüm (Releases)](https://github.com/VMG-Emjan/cad-tekla-mcp/releases/tag/turkce)</sub>
 
-<a href="#get-started"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="docs/safety.md"><img alt="Safety model" src="https://img.shields.io/badge/Safety%20model-24292f?style=for-the-badge" height="40"></a> <a href="docs/architecture.md"><img alt="How it works" src="https://img.shields.io/badge/How%20it%20works-24292f?style=for-the-badge" height="40"></a>
+<a href="#get-started"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="docs/safety.md"><img alt="Safety model" src="https://img.shields.io/badge/Safety%20model-24292f?style=for-the-badge" height="40"></a> <a href="docs/architecture.md"><img alt="How it works" src="https://img.shields.io/badge/How%20it%20works-24292f?style=for-the-badge" height="40"></a> <a href="#code-signing-policy"><img alt="Code signing policy" src="https://img.shields.io/badge/Code%20signing%20policy-24292f?style=for-the-badge" height="40"></a>
 
 <br />
 
@@ -136,7 +137,7 @@ Tekla. [Architecture and design notes →](docs/architecture.md)
 
 ## Quality
 
-- **283 tests**: core logic, a fake bridge over a real named pipe, and end-to-end calls with the official MCP client. Line coverage: Core 88.9%, Server 79.3%.
+- **326 tests**: core logic, a fake bridge over a real named pipe, and end-to-end calls with the official MCP client. Line coverage: Core 88.9%, Server 79.3%.
 - **Tried on a real ~1,000-drawing steel detailing model** in Tekla 2026 SP6.
 - **Independently reviewed** in two rounds (Codex CLI and Claude reviewer agents); findings and fixes are in [testing and review](docs/testing.md).
 - **No real project data** in the repository; tests use synthetic records.
@@ -157,3 +158,29 @@ More in the [reference](docs/reference.md#known-limitations). Next steps are tra
 | [Architecture](docs/architecture.md) | Processes, DWG engine investigation, technologies, project layout |
 | [Reference](docs/reference.md) | Tools and parameters, install and update, environment variables, error codes, troubleshooting |
 | [Testing and review](docs/testing.md) | Test suite, smoke test against real Tekla, independent review |
+| [Code signing policy](#code-signing-policy) | Signing, release builds, privacy |
+| [License](LICENSE) | MIT |
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+(application pending — current releases are unsigned).
+
+- Committers and reviewers: [VMG-Emjan](https://github.com/VMG-Emjan)
+- Approvers: [VMG-Emjan](https://github.com/VMG-Emjan)
+
+Download: [github.com/VMG-Emjan/cad-tekla-mcp/releases](https://github.com/VMG-Emjan/cad-tekla-mcp/releases).
+This project uses SignPath Foundation for code signing once accepted.
+
+What the release workflow builds: [`.github/workflows/release.yml`](.github/workflows/release.yml) builds and tests
+`TeklaMcp.Server.exe` from source on a GitHub-hosted runner and attaches it to the release as a zip.
+`TeklaMcp.Bridge.exe` is **not** in the release: it compiles against the proprietary Tekla Open API assemblies of a
+local Tekla Structures 2026 installation, which cannot be redistributed or installed on a hosted runner. Build it
+yourself with `scripts\publish.ps1`. No Tekla file is copied into `dist\` by either build.
+
+### Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user
+or the person installing or operating it. The server and the bridge talk to each other over a local named pipe and to
+Tekla Structures through its Open API on the same computer; `--register-claude` edits only the local Claude Code
+configuration file. Tekla Structures and your MCP client have their own privacy policies.

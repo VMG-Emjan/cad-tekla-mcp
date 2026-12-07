@@ -1,0 +1,82 @@
+name: release
+
+# Builds the parts of Tekla MCP that can be built from source on a GitHub-hosted runner.
+#
+# What is built here: TeklaMcp.Core (netstandard2.0) and TeklaMcp.Server (.NET 10, win-x64),
+# plus the test suite (326 tests against a fake bridge; no Tekla needed).
+#
+# What is NOT built here: TeklaMcp.Bridge (.NET Framework 4.8). It compiles against Tekla Open API and
+# Tekla DWG-export assemblies (Tekla.Structures*, DrawingExport.*, ODA Teigha TD_Swig*) taken from a local
+# Tekla Structures 2026 installation. Those assemblies are proprietary, are not on nuget.org in a usable form,
+# and must not be redistributed, so a GitHub-hosted runner cannot compile the bridge. Users build it locally
+# with scripts/publish.ps1 against their own Tekla installation (nothing from Tekla is copied into dist/).
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Version from tag
+        id: ver
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'
+          if ($v -match '^v(\d+\.\d+\.\d+)') { $v = $Matches[1] } else { $v = '1.0.3' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Test (fake bridge, no Tekla)
+        run: dotnet test tests/TeklaMcp.Tests/TeklaMcp.Tests.csproj -c Release --nologo
+
+      - name: Publish server
+        run: >
+          dotnet publish src/TeklaMcp.Server/TeklaMcp.Server.csproj -c Release -r win-x64 --self-contained false
+          -o dist --nologo -p:Version=${{ steps.ver.outputs.version }} -p:Product="Tekla MCP"
+
+      # --- SignPath code signing (placeholder, NOT enabled; application pending) ---
+      # - uses: actions/upload-artifact@v4
+      #   id: unsigned
+      #   with:
+      #     name: unsigned-dist
+      #     path: dist
+      # - uses: signpath/github-action-submit-signing-request@v1
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: '<SIGNPATH_ORGANIZATION_ID>'
+      #     project-slug: 'cad-tekla-mcp'
+      #     signing-policy-slug: 'release-signing'
+      #     github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+      #     wait-for-completion: true
+      #     output-artifact-directory: dist
+      # --- end SignPath placeholder ---
+
+      - name: Zip dist
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE, README.md dist/
+          Compress-Archive -Path dist/* -DestinationPath tekla-mcp-server-${{ steps.ver.outputs.version }}-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tekla-mcp-server-${{ steps.ver.outputs.version }}-win-x64
+          path: tekla-mcp-server-${{ steps.ver.outputs.version }}-win-x64.zip
+
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: tekla-mcp-server-${{ steps.ver.outputs.version }}-win-x64.zip
+          body: |
+            Server only (TeklaMcp.Server.exe, .NET 10, win-x64). The Tekla bridge must be built locally with
+            scripts/publish.ps1 against your own Tekla Structures 2026 installation; see README.

@@ -6,7 +6,7 @@
 dotnet test TeklaMcp.slnx -c Release
 ```
 
-283 tests: core logic (filter, wildcard, path safety, naming, planning, grid resolution, encoding repair, DWG settings,
+326 tests: core logic (filter, wildcard, path safety, naming, planning, grid resolution, encoding repair, DWG settings,
 macro approval/scanner, protocol + cancellation), server (bridge client: timeout, cancellation, BUSY, restart; a fake
 bridge process over a real named pipe; end-to-end tool calls with the official MCP client). Line coverage: Core 88.9%,
 Server 79.3%. The bridge services that touch the Tekla API were tested in real Tekla, not with unit tests.
