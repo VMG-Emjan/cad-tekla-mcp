@@ -104,8 +104,17 @@ rule + `SnapshotToModelSpace = true` → the same assembly drawing became 747 KB
 3. ~~Publish the server~~ — **done:** 1.0.1 is in `releases\1.0.1`, registration switched. In a new Claude Code session, verify
    with `tekla_status` that 1.0.1 is running.
 4. Also visually check the `print_drawings_pdf` output (to confirm there is no similar silent failure).
-5. Full package DWG export: the target folder and name template are taken from the user. First `dry_run`, then in batches of 20,
-   with `next_offset` (the pilot passed on 04.12: `test-output\RA-pilot`). The list of failures (numbering) is given to the user separately.
+5. ~~Full package DWG export~~ — **started on 07.12 and stopped at the user's request** (the DWGs were no longer needed).
+   With 1.0.1 into `test-output\RA-pilot` (pilot layout): 1 GA + 126 assembly + 7 single had been written; in the first batch
+   of 100, 8 drawings failed (numbering). The interruption left a drawing open in Tekla in the background → closed without
+   saving; the tool's `Default\GrpcServerPort` value could not be restored → reset to -1 by hand; one staging folder remains
+   (not deleted). Lesson: when stopping a background job, stop the Python / server process too, not only the shell, then
+   check `tekla_status` → `open_drawing`.
 6. ~~Bump the version to 1.0.1~~ — done.
 7. Optional: during a DWG job, count exceptions originating from `DrawingExport.*` with `AppDomain.FirstChanceException` and
    report them as a warning in the result (to make other errors swallowed by the engine visible).
+8. **Port finding (not verified):** on 07.12 the Tekla started by the user wrote the value under
+   `PresentationPlugin\Console\GrpcServerPort`, while the bridge reads `…\Default` because SESSIONNAME is empty in its
+   environment. The "Tekla does not publish the port" cases may come from this session-name mismatch. Improvement:
+   `PresentationPort` should first try the ports found under every `PresentationPlugin` sub-key (those the running Tekla
+   listens on) and fall back to the port scan only if none answers.
