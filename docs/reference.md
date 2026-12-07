@@ -1,0 +1,118 @@
+# Reference
+
+## What it does
+
+| Tool | What it does | Effect on Tekla |
+|---|---|---|
+| `tekla_status` | Whether Tekla is running, open model, version, open drawing, macro/plot folders, whether it is busy | None (read) |
+| `list_drawings` | Drawing list: id, kind (ga/assembly/single/cast_unit/multi), mark, name, titles, sheet size, dates, up-to-date status, plot file name. Filter + paging | None (read) |
+| `print_drawings_pdf` | Prints the selected drawings to PDF (`DrawingHandler.PrintDrawing`) | Tekla may record the drawing's "output date" |
+| `export_drawings_dwg` | Exports the selected drawings to 2D DWG (Tekla's own DWG engine) | Opens the drawing in the background and closes it **without saving** |
+| `list_views` | Model views: depth (up/down), work area | None (read) |
+| `get_view_properties` | All properties of a view (coordinate systems, filter, visibility) | None (read) |
+| `query_parts` | Parts in a box or grid range (`"G/2-6"`): profile, name, material, class, phase, position, length, extents | None (read) |
+| `run_macro` | Runs a macro the user has **approved** (SHA-256) | Whatever the macro does |
+
+Common parameters of the output tools: `output_dir` (absolute path), drawing selection (`drawing_ids` | `use_tekla_selection` |
+filter | `all_drawings=true` — exactly one), `name_template` (`{plot_file_name}` `{mark}` `{name}` `{title1..3}` `{kind}` `{id}`),
+`group_by_kind` (package folders: `1-General Arrangement Drawings`, `2-Assembly Drawings`, `3-Single Drawings`, …),
+`kind_folders`, `overwrite`, `skip_existing`, `dry_run`, `offset`/`limit` (continue with `next_offset` from the result).
+
+## Installation
+
+Required: Windows, Tekla Structures 2026 (`C:\TeklaStructures\2026.0`), .NET 10 SDK, .NET Framework 4.8 Developer Pack.
+
+```powershell
+cd <repo folder>
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
+```
+
+This produces `dist\TeklaMcp.Server.exe` and `dist\bridge\TeklaMcp.Bridge.exe`. While Claude Code is open the server
+files may be locked; close Claude Code sessions before publishing.
+
+**Updating (while Claude Code is open):** Claude Code restarts the server from the registered path on every launch, so
+closing and reopening does not release the lock. Publish the new version to a versioned folder and point the
+registration there; the next session uses the new version and the old folder is released:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Output "<repo folder>\releases\1.0.1"
+& "<repo folder>\releases\1.0.1\TeklaMcp.Server.exe" --selftest
+& "<repo folder>\releases\1.0.1\TeklaMcp.Server.exe" --register-claude
+```
+
+Registering with Claude Code (user scope, name `tekla`):
+
+```powershell
+& "<repo folder>\dist\TeklaMcp.Server.exe" --register-claude
+```
+
+This adds the `mcpServers.tekla` entry in `%USERPROFILE%\.claude.json` (a `.claude.json.bak-tekla-mcp` backup is taken
+first). If the `claude` CLI is available, the equivalent is: `claude mcp add --scope user tekla -- "<dist>\TeklaMcp.Server.exe"`.
+To remove it, use `--unregister-claude`. In a new Claude Code session the tools appear as `mcp__tekla__*`.
+
+Diagnostics (without an MCP client; starts the bridge, ping + read-only status):
+
+```powershell
+& "<repo folder>\dist\TeklaMcp.Server.exe" --selftest
+```
+
+If a Claude Code agent is going to use these tools, add `mcp__tekla__tekla_status, mcp__tekla__list_drawings,
+mcp__tekla__print_drawings_pdf, mcp__tekla__export_drawings_dwg, mcp__tekla__list_views, mcp__tekla__get_view_properties,
+mcp__tekla__query_parts, mcp__tekla__run_macro` to its `tools:` line.
+
+## Usage examples
+
+DWG in package layout (dry run first, then in batches of 20):
+
+```
+export_drawings_dwg  output_dir="C:\...\DWG"  all_drawings=true  group_by_kind=true  name_template="{mark}"  dry_run=true
+export_drawings_dwg  output_dir="C:\...\DWG"  all_drawings=true  group_by_kind=true  name_template="{mark}"  limit=20  offset=0
+… with offset=next_offset until next_offset is empty; if interrupted, resume with skip_existing=true
+```
+
+What steel is in a grid range:
+
+```
+query_parts  grid="G/2-6"  line_depth_mm=1500  include_geometry=false
+```
+
+Macro approval: for an unapproved macro, `run_macro` returns `MACRO_NOT_APPROVED`; the details include an `add_line`. The
+user adds this line themselves to the `%LOCALAPPDATA%\TeklaMcp\macro-allowlist.txt` file (or `TEKLA_MCP_MACRO_ALLOWLIST`).
+If the macro changes, its hash changes and it needs approval again.
+
+## Environment variables
+
+| Variable | Meaning |
+|---|---|
+| `TEKLA_MCP_BRIDGE` | Bridge exe path (default `dist\bridge\TeklaMcp.Bridge.exe`) |
+| `TEKLA_BIN` | Tekla bin folder (default: the running Tekla's folder, otherwise `C:\TeklaStructures\2026.0\bin`) |
+| `TEKLA_MCP_OUTPUT_ROOTS` | `;`-separated allowed output roots. If set, `output_dir` must be inside one of them; UNC only if listed here |
+| `TEKLA_MCP_MACRO_ALLOWLIST` | Macro approval list file |
+| `TEKLA_MCP_PLOT_NAME_CODEPAGE` | Encoding repair for plot file names (default 1250, `0` disables). Tekla returns Polish names garbled: `Zespó³` → `Zespół`. Applied only if marker characters such as `³ ¹ ¥ £ ¿ ¯ œ Ÿ Œ` are present (`Español` is unchanged) |
+| `TEKLA_MCP_LOG_DIR` | Log folder, `off` disables |
+
+## Error codes
+
+`TEKLA_NOT_RUNNING`, `TEKLA_NOT_CONNECTED`, `TEKLA_BUSY` (Tekla not responding/dialog open), `BUSY` (another operation in progress),
+`DRAWING_OPEN`, `INVALID_ARGUMENT`, `NOT_FOUND`, `OUTPUT_CONFLICT`, `MACRO_NOT_APPROVED`, `TIMEOUT`, `CANCELLED`,
+`BRIDGE_FAILED`, `TEKLA_API_FAILED`, `PROTOCOL_ERROR`, `INTERNAL`. Error result: `{"error":{"code","message","details","hint"}}`.
+
+## Known limitations
+
+- **If numbering is not up to date**, Tekla refuses to open assembly/single drawings; DWG export of these drawings is "failed".
+  Numbering modifies the model; the decision is the user's, the tool does not do it.
+- Reading the full drawing list takes ~20-30 s (the Tekla API makes one remote call per drawing). The list is cached for
+  2 min; the output tools refresh it on every call.
+- Tekla's plot file names come from the environment template (e.g. `Zespół B1-`); use `name_template` for package naming.
+- `query_parts` returns at most 20,000 parts per region; if the grid is rotated, the search box grows (a warning is given).
+- If two Tekla instances are open at the same time, the tools do not work (the Open API cannot choose which one to connect to).
+- In one Tekla session the DWG engine got stuck at the "Creating marks..." stage; closing Tekla without saving and reopening it fixed it.
+
+## Troubleshooting
+
+- Run `--selftest`; if the bridge does not start, check the log: `%LOCALAPPDATA%\TeklaMcp\logs\tekla-mcp-YYYYMMDD.log`.
+- To try the bridge by hand: `dist\bridge\TeklaMcp.Bridge.exe --stdio` and write `{"id":1,"method":"status"}` to stdin
+  (for testing only; in real use a pipe is used because the DWG engine writes to stdout).
+- Save `.ps1` files as UTF-8 **with BOM**, because they may contain Turkish paths.
+
+[← Back to README](../README.md)
