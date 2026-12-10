@@ -45,23 +45,6 @@ jobs:
           dotnet publish src/TeklaMcp.Server/TeklaMcp.Server.csproj -c Release -r win-x64 --self-contained false
           -o dist --nologo -p:Version=${{ steps.ver.outputs.version }} -p:Product="Tekla MCP"
 
-      # --- SignPath code signing (placeholder, NOT enabled; application pending) ---
-      # - uses: actions/upload-artifact@v4
-      #   id: unsigned
-      #   with:
-      #     name: unsigned-dist
-      #     path: dist
-      # - uses: signpath/github-action-submit-signing-request@v1
-      #   with:
-      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-      #     organization-id: '<SIGNPATH_ORGANIZATION_ID>'
-      #     project-slug: 'cad-tekla-mcp'
-      #     signing-policy-slug: 'release-signing'
-      #     github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
-      #     wait-for-completion: true
-      #     output-artifact-directory: dist
-      # --- end SignPath placeholder ---
-
       - name: Zip dist
         shell: pwsh
         run: |

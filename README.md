@@ -19,7 +19,7 @@ Tekla MCP does it through Tekla's own engines, writes only to the folder you cho
 
 <sub>**English** · [Türkçe sürüm (Releases)](https://github.com/VMG-Emjan/cad-tekla-mcp/releases/tag/turkce)</sub>
 
-<a href="#get-started"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="docs/safety.md"><img alt="Safety model" src="https://img.shields.io/badge/Safety%20model-24292f?style=for-the-badge" height="40"></a> <a href="docs/architecture.md"><img alt="How it works" src="https://img.shields.io/badge/How%20it%20works-24292f?style=for-the-badge" height="40"></a> <a href="#code-signing-policy"><img alt="Code signing policy" src="https://img.shields.io/badge/Code%20signing%20policy-24292f?style=for-the-badge" height="40"></a>
+<a href="#get-started"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="docs/safety.md"><img alt="Safety model" src="https://img.shields.io/badge/Safety%20model-24292f?style=for-the-badge" height="40"></a> <a href="docs/architecture.md"><img alt="How it works" src="https://img.shields.io/badge/How%20it%20works-24292f?style=for-the-badge" height="40"></a> <a href="#privacy-policy"><img alt="Privacy policy" src="https://img.shields.io/badge/Privacy%20policy-24292f?style=for-the-badge" height="40"></a>
 
 <br />
 
@@ -178,22 +178,12 @@ More in the [reference](docs/reference.md#known-limitations). Next steps are tra
 | [Architecture](docs/architecture.md) | Processes, DWG engine investigation, technologies, project layout |
 | [Reference](docs/reference.md) | Tools and parameters, install and update, environment variables, error codes, troubleshooting |
 | [Testing and review](docs/testing.md) | Test suite, smoke test against real Tekla, independent review |
-| [Code signing policy / İmzalama politikası](CODE_SIGNING_POLICY.md) | What is signed, team roles, release process, privacy policy |
+| [Privacy policy / Gizlilik politikası](PRIVACY.md) | What the program connects to |
 | [License](LICENSE) | MIT |
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/) (application pending).
-Only the server zip (`tekla-mcp-server-<version>-win-x64.zip`) that [`release.yml`](.github/workflows/release.yml) builds
-from a `v*` tag is signed; the bridge is built locally against Tekla and is not signed. Full
-[code signing policy](CODE_SIGNING_POLICY.md).
-
-İmzalama politikası: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)
-
-### Privacy policy
+## Privacy policy
 
 This program will not transfer any information to other networked systems unless specifically requested by the user
 or the person installing or operating it. It has no internet code: the server and the bridge talk over a local named
 pipe, the bridge talks to Tekla Structures on the same computer, and `--register-claude` edits only your local
-`.claude.json`. Full list: [CODE_SIGNING_POLICY.md#privacy-policy](CODE_SIGNING_POLICY.md#privacy-policy).
+`.claude.json`. Full list: [PRIVACY.md](PRIVACY.md).
