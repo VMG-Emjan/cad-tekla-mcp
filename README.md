@@ -9,7 +9,7 @@
 Ask Claude Code for drawing lists, DWG and PDF exports, model views or the steel in a grid range.<br />
 Tekla MCP does it through Tekla's own engines, writes only to the folder you choose, and never saves the model.
 
-[![Release v1.0.3](https://img.shields.io/badge/release-v1.0.3-0969da?style=flat-square)](https://github.com/VMG-Emjan/cad-tekla-mcp/releases/tag/v1.0.3)
+[![Release v1.0.4](https://img.shields.io/badge/release-v1.0.4-0969da?style=flat-square)](https://github.com/VMG-Emjan/cad-tekla-mcp/releases/tag/v1.0.4)
 [![Tekla Structures 2026](https://img.shields.io/badge/Tekla%20Structures-2026-0063a3?style=flat-square)](https://www.tekla.com/products/tekla-structures)
 [![.NET 10](https://img.shields.io/badge/.NET-10%20%2B%20Framework%204.8-512bd4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![MCP](https://img.shields.io/badge/MCP-C%23%20SDK%202.4-000000?style=flat-square)](https://modelcontextprotocol.io/)
@@ -57,7 +57,7 @@ Full parameters, environment variables and error codes: [reference](docs/referen
 
 ## Get started
 
-You need Windows, Tekla Structures 2026, the .NET 10 SDK and the .NET Framework 4.8 Developer Pack.
+You need Windows, Tekla Structures 2026, the .NET 10 SDK (with runtime 10.0.16 or later) and the .NET Framework 4.8 Developer Pack.
 
 ```powershell
 git clone https://github.com/VMG-Emjan/cad-tekla-mcp.git
@@ -128,8 +128,11 @@ query_parts  grid="G/1-5"  include_geometry=false
 
 On Trimble's LOD350 sample model this returned 505 parts (74 IPE400, 20 IPE550, 8 HEB400, plates and angles), with no change to the model.
 
-## What's new in 1.0.2 and 1.0.3
+## What's new in 1.0.2 to 1.0.4
 
+- **Security update (1.0.4).** `System.Text.Json` is now 10.0.16, which fixes two denial-of-service vulnerabilities
+  (CVE-2026-128145, CVE-2026-136570). The server uses the copy inside the .NET runtime, so also update your
+  .NET 10 runtime to 10.0.16 or later. Building from a clean clone works again.
 - **PDF printing fixed (1.0.3).** Tekla's PDF printer read the drawing presentation server's port from the wrong
   place and exited without a file; the port lookup now runs before PDF jobs too. A missing file is reported after 30 s
   with the location of Tekla's printer log.

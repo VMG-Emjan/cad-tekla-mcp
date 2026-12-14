@@ -149,6 +149,12 @@ rule + `SnapshotToModelSpace = true` → the same assembly drawing became 747 KB
   content (also from the 1.0.3 release build); one single drawing failed (numbering, as with DWG). The port was found via
   'Console' with no registry write; no drawing left open. A very long GA sheet comes out small with `paper_size=auto`.
 
+## 1.0.4 (14.12) — security update
+
+- `System.Text.Json` 10.0.0 → 10.0.16 (CVE-2026-128145, CVE-2026-136570). NuGet audit (NU1903) plus
+  `TreatWarningsAsErrors` had also broken restores from a clean clone.
+- The bridge ships the new package; the server uses the .NET runtime's copy, so the runtime must be 10.0.16 or later.
+
 ## Open
 
 - A missing GrpcServerPort value is restored as -1 (Tekla's client reads it as "not set") instead of being deleted.

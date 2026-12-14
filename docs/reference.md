@@ -33,7 +33,8 @@ that Tekla's DWG engine swallowed for a drawing.
 
 ## Installation
 
-Required: Windows, Tekla Structures 2026 (`C:\TeklaStructures\2026.0`), .NET 10 SDK, .NET Framework 4.8 Developer Pack.
+Required: Windows, Tekla Structures 2026 (`C:\TeklaStructures\2026.0`), .NET 10 SDK (with runtime 10.0.16 or
+later), .NET Framework 4.8 Developer Pack.
 
 ```powershell
 cd <repo folder>
@@ -48,13 +49,13 @@ closing and reopening does not release the lock. Publish the new version to a ve
 registration there; the next session uses the new version and the old folder is released:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Output "<repo folder>\releases\1.0.3"
-& "<repo folder>\releases\1.0.3\TeklaMcp.Server.exe" --selftest
-& "<repo folder>\releases\1.0.3\TeklaMcp.Server.exe" --register-claude
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Output "<repo folder>\releases\1.0.4"
+& "<repo folder>\releases\1.0.4\TeklaMcp.Server.exe" --selftest
+& "<repo folder>\releases\1.0.4\TeklaMcp.Server.exe" --register-claude
 ```
 
 **Prebuilt server:** each `v*` tag publishes `tekla-mcp-server-<version>-win-x64.zip` on the
-[Releases](https://github.com/VMG-Emjan/cad-tekla-mcp/releases) page (server only; needs the .NET 10 runtime). The bridge
+[Releases](https://github.com/VMG-Emjan/cad-tekla-mcp/releases) page (server only; needs the .NET 10 runtime, 10.0.16 or later). The bridge
 is not in it, because it compiles against the Tekla assemblies of your own installation: build it with `publish.ps1` and
 put it in `bridge\` next to the server, or point `TEKLA_MCP_BRIDGE` at it.
 

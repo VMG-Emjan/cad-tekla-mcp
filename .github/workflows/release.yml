@@ -34,7 +34,7 @@ jobs:
         shell: pwsh
         run: |
           $v = '${{ github.ref_name }}'
-          if ($v -match '^v(\d+\.\d+\.\d+)') { $v = $Matches[1] } else { $v = '1.0.3' }
+          if ($v -match '^v(\d+\.\d+\.\d+)') { $v = $Matches[1] } else { $v = '1.0.4' }
           "version=$v" >> $env:GITHUB_OUTPUT
 
       - name: Test (fake bridge, no Tekla)
@@ -61,5 +61,5 @@ jobs:
         with:
           files: tekla-mcp-server-${{ steps.ver.outputs.version }}-win-x64.zip
           body: |
-            Server only (TeklaMcp.Server.exe, .NET 10, win-x64). The Tekla bridge must be built locally with
+            Server only (TeklaMcp.Server.exe, win-x64; needs the .NET 10 runtime, 10.0.16 or later). The Tekla bridge must be built locally with
             scripts/publish.ps1 against your own Tekla Structures 2026 installation; see README.

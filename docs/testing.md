@@ -29,6 +29,10 @@ to date). 1.0.2: DWG export reached the presentation server through Tekla's `Con
 the registry. 1.0.3: `print_drawings_pdf` printed 1 GA, 4 assembly and 1 single drawing with drawing content (also from the
 release build); one single drawing failed for the same numbering reason; no drawing was left open.
 
+1.0.4 (`System.Text.Json` 10.0.16), on Trimble's sample project below: `tekla_status`, `list_drawings` and `list_views`
+worked; one GA drawing was exported to DWG with the same entity count, extents and file size as the earlier build, and
+printed to PDF with drawing content.
+
 On Trimble's public *Engineering LOD350 Sample Project*, four GA drawings exported by Tekla MCP and by Tekla's own
 **Export drawings** dialog had identical entity counts, extents, layers and text; three were byte-equal.
 
