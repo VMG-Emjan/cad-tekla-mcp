@@ -16,6 +16,7 @@ Tekla MCP does it through Tekla's own engines, writes only to the folder you cho
 [![Tests](https://img.shields.io/badge/tests-326%20passing-2ea44f?style=flat-square)](docs/testing.md)
 [![Read-only](https://img.shields.io/badge/model-read--only-f4c430?style=flat-square)](docs/safety.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![M8ven Score](https://m8ven.ai/badge/mcp/vmg-emjan/cad-tekla-mcp)](https://m8ven.ai/mcp/vmg-emjan/cad-tekla-mcp?s=readme)
 
 <sub>**English** · [Türkçe sürüm (Releases)](https://github.com/VMG-Emjan/cad-tekla-mcp/releases/tag/turkce)</sub>
 
